@@ -6,6 +6,8 @@ import {
   BellRing,
   CheckCircle2,
   Clock,
+  Cloud,
+  CloudOff,
   ListTodo,
   Moon,
   MoonStar,
@@ -13,6 +15,8 @@ import {
   Sun,
   X,
 } from 'lucide-react';
+import { supabase } from './lib/supabase';
+import { fetchCloudState, saveCloudState } from './utils/cloudSync';
 import { fetchPrayerTimesByCity } from './utils/prayerApi';
 import {
   calculateStreak,
@@ -37,6 +41,7 @@ import TaskModal from './components/TaskModal';
 import FocusTimer from './components/FocusTimer';
 import StatsView from './components/StatsView';
 import TimelineView from './components/TimelineView';
+import AuthModal from './components/AuthModal';
 
 const REMINDER_PREF_KEY = 'mizan_prayer_reminders_v1';
 
@@ -64,7 +69,16 @@ export default function App() {
   const [toastMessage, setToastMessage] = useState('');
   const [syncingCity, setSyncingCity] = useState(false);
   const [syncError, setSyncError] = useState('');
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [cloudUser, setCloudUser] = useState(null);
+  const [syncStatus, setSyncStatus] = useState('idle');
   const notifiedMapRef = useRef({});
+  const skipCloudSaveRef = useRef(false);
+  const stateRef = useRef(state);
+
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
 
   const isDark = state.theme === 'dark';
   const streak = calculateStreak(state.history, state.tasks, state.prayers);
@@ -91,6 +105,66 @@ export default function App() {
   useEffect(() => {
     saveState(state);
   }, [state]);
+
+  // Supabase auth sessiyasini kuzatish va bulutdan ma'lumotlarni yuklash
+  useEffect(() => {
+    if (!supabase) return;
+
+    const loadUserCloud = async (user) => {
+      if (!user) {
+        setCloudUser(null);
+        setSyncStatus('idle');
+        return;
+      }
+      setCloudUser(user);
+      setSyncStatus('syncing');
+      try {
+        const cloud = await fetchCloudState(user.id);
+        if (cloud) {
+          skipCloudSaveRef.current = true;
+          setState((prev) => ({ ...prev, ...cloud }));
+        } else {
+          await saveCloudState(user.id, stateRef.current);
+        }
+        setSyncStatus('synced');
+      } catch {
+        setSyncStatus('error');
+      }
+    };
+
+    supabase.auth.getSession().then(({ data }) => {
+      loadUserCloud(data?.session?.user || null);
+    });
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      loadUserCloud(session?.user || null);
+    });
+
+    return () => {
+      listener?.subscription?.unsubscribe();
+    };
+  }, []);
+
+  // Har qanday o'zgarishni bulutga (Supabase) avtomatik saqlash
+  useEffect(() => {
+    if (!supabase || !cloudUser?.id) return;
+    if (skipCloudSaveRef.current) {
+      skipCloudSaveRef.current = false;
+      return;
+    }
+
+    const timer = setTimeout(async () => {
+      setSyncStatus('syncing');
+      try {
+        await saveCloudState(cloudUser.id, state);
+        setSyncStatus('synced');
+      } catch {
+        setSyncStatus('error');
+      }
+    }, 800);
+
+    return () => clearTimeout(timer);
+  }, [state, cloudUser?.id]);
 
   useEffect(() => {
     try {
@@ -526,9 +600,28 @@ export default function App() {
               {navButtons}
             </nav>
 
-            {/* Actions: Install + Reminders + Theme */}
+            {/* Actions: Install + Cloud + Reminders + Theme */}
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <InstallBanner />
+              <button
+                onClick={() => setAuthModalOpen(true)}
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition cursor-pointer ${
+                  cloudUser
+                    ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-500'
+                    : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-400 hover:border-emerald-500/40'
+                }`}
+                title={
+                  cloudUser
+                    ? `Bulut bilan ulangan (${cloudUser.email})`
+                    : 'Bulutli sinxronizatsiya (Kirish)'
+                }
+              >
+                {cloudUser ? (
+                  <Cloud className={`h-4 w-4 ${syncStatus === 'syncing' ? 'animate-pulse' : ''}`} />
+                ) : (
+                  <CloudOff className="h-4 w-4" />
+                )}
+              </button>
               <button
                 onClick={handleToggleReminders}
                 className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition cursor-pointer ${remindersEnabled
@@ -735,6 +828,14 @@ export default function App() {
         onClose={() => setFocusTask(null)}
         onCompleteTask={handleToggleTask}
         onLogMinutes={handleLogMinutes}
+      />
+
+      <AuthModal
+        isOpen={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        user={cloudUser}
+        syncStatus={syncStatus}
+        onAuthSuccess={() => showToast('Akkauntga muvaffaqiyatli kirdingiz!')}
       />
     </div>
   );
