@@ -4,12 +4,14 @@ import {
   BellOff,
   Clock,
   Cloud,
-  CloudOff,
+  CloudUpload,
   Droplets,
   ListTodo,
   Menu,
   Moon,
   MoonStar,
+  PanelLeftClose,
+  PanelLeftOpen,
   Settings,
   Sun,
   Wallet,
@@ -26,7 +28,7 @@ export const VIEW_META = {
   water: { label: 'Suv balansi', short: 'Suv', icon: Droplets, accent: 'text-cyan-500' },
   expenses: { label: 'Xarajatlar', short: 'Xarajat', icon: Wallet, accent: 'text-violet-500' },
   stats: { label: 'Statistika', short: 'Statistika', icon: BarChart3, accent: 'text-orange-500' },
-  settings: { label: 'Menyu va sozlamalar', short: 'Menyu', icon: Settings, accent: 'text-slate-500' },
+  settings: { label: 'Sozlamalar', short: 'Menyu', icon: Settings, accent: 'text-slate-500' },
 };
 
 export function getEnabledViews(modules) {
@@ -45,17 +47,45 @@ export function Sidebar({
   cloudUser,
   onOpenAuth,
   remindersOn,
+  open = true,
+  onToggle,
 }) {
   return (
-    <aside className="hidden lg:flex fixed inset-y-0 left-0 z-30 w-64 flex-col border-r border-slate-200/80 dark:border-slate-800/80 bg-white/80 dark:bg-[#0a0f1c]/90 backdrop-blur-xl">
+    <>
+      {/* Yon panel yopiq bo'lganda — uni ochish tugmasi */}
+      <button
+        onClick={onToggle}
+        className={`hidden lg:flex fixed top-5 left-4 z-30 h-10 w-10 items-center justify-center rounded-xl border border-slate-200 dark:border-slate-800 bg-white/90 dark:bg-slate-900/90 text-slate-600 dark:text-slate-300 shadow-lg backdrop-blur hover:border-emerald-500/50 transition-all duration-300 cursor-pointer ${
+          open ? 'pointer-events-none opacity-0 -translate-x-4' : 'opacity-100 translate-x-0'
+        }`}
+        title="Menyuni ochish (Ctrl+B)"
+        aria-label="Menyuni ochish"
+      >
+        <PanelLeftOpen className="h-5 w-5" />
+      </button>
+
+    <aside
+      className={`hidden lg:flex fixed inset-y-0 left-0 z-30 w-64 flex-col border-r border-slate-200/80 dark:border-slate-800/80 bg-white/80 dark:bg-[#0a0f1c]/90 backdrop-blur-xl transition-transform duration-300 ease-out ${
+        open ? 'translate-x-0' : '-translate-x-full'
+      }`}
+      aria-hidden={!open}
+    >
       <div className="flex items-center gap-3 px-5 pt-6 pb-5">
         <img src={`${assetBase}icons/icon-192.png`} alt="" className="h-10 w-10 rounded-xl shadow-md" />
-        <div>
+        <div className="flex-1 min-w-0">
           <div className="text-lg font-extrabold tracking-tight text-slate-900 dark:text-white leading-tight">
             Mizan
           </div>
           <div className="text-[11px] text-slate-500 dark:text-slate-400">Vaqt, tartib va baraka</div>
         </div>
+        <button
+          onClick={onToggle}
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-white transition cursor-pointer"
+          title="Menyuni yopish (Ctrl+B)"
+          aria-label="Menyuni yopish"
+        >
+          <PanelLeftClose className="h-[18px] w-[18px]" />
+        </button>
       </div>
 
       <nav className="flex-1 overflow-y-auto px-3 space-y-1">
@@ -120,8 +150,8 @@ export function Sidebar({
             }`}
             title={cloudUser ? cloudUser.email : 'Bulutli sinxronizatsiya'}
           >
-            {cloudUser ? <Cloud className="h-4 w-4 shrink-0" /> : <CloudOff className="h-4 w-4 shrink-0" />}
-            <span className="truncate">{cloudUser ? cloudUser.email : 'Kirish / Bulut'}</span>
+            {cloudUser ? <Cloud className="h-4 w-4 shrink-0" /> : <CloudUpload className="h-4 w-4 shrink-0 text-sky-500" />}
+            <span className="truncate">{cloudUser ? cloudUser.email : 'Akkauntga kirish'}</span>
           </button>
           <button
             onClick={() => onNavigate('settings')}
@@ -144,6 +174,7 @@ export function Sidebar({
         </div>
       </div>
     </aside>
+    </>
   );
 }
 
@@ -181,14 +212,14 @@ export function MobileHeader({ title, remindersOn, onOpenSettings }) {
 
 /* --------------------------- Telefon: pastki tab-bar --------------------------- */
 
-export function BottomNav({ views, active, onNavigate, badges = {} }) {
+export function BottomNav({ views, active, onNavigate, badges = {}, hidden = false }) {
   // Pastda ko'pi bilan 4 ta bo'lim + "Menyu" (qolganlari Menyu ichida)
   const visible = views.slice(0, 4);
   const items = [...visible, 'settings'];
   const settingsActive = active === 'settings' || (!visible.includes(active) && active !== 'settings');
 
   return (
-    <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-slate-200/80 dark:border-slate-800/80 bg-white/90 dark:bg-[#0a0f1c]/95 backdrop-blur-xl pb-[env(safe-area-inset-bottom)]">
+    <nav className={`lg:hidden fixed bottom-0 inset-x-0 z-30 transition-transform duration-300 ${hidden ? 'translate-y-full' : 'translate-y-0'} border-t border-slate-200/80 dark:border-slate-800/80 bg-white/90 dark:bg-[#0a0f1c]/95 backdrop-blur-xl pb-[env(safe-area-inset-bottom)]`}>
       <div className="mx-auto flex max-w-lg items-stretch justify-around px-1">
         {items.map((id) => {
           const meta = VIEW_META[id];

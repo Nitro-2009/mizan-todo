@@ -79,6 +79,8 @@ function createDefaultState(today) {
     digest: { enabled: true, time: '08:00' },
     water: { goal: 8, remind: true, intervalHours: 2, start: '08:00', end: '22:00', log: {} },
     expenses: [],
+    snoozes: [],
+    onboarded: false,
   };
 }
 
@@ -177,6 +179,11 @@ export function normalizeState(raw, today = getTodayKey()) {
     digest: { ...base.digest, ...(raw.digest || {}) },
     water: { ...base.water, ...water, log: { ...(water.log || {}) } },
     expenses: Array.isArray(raw.expenses) ? raw.expenses : [],
+    // "Keyinroq eslat" — bir martalik eslatmalar (1 kundan eskisi tashlanadi)
+    snoozes: Array.isArray(raw.snoozes)
+      ? raw.snoozes.filter((z) => z && Number(z.at) > Date.now() - 24 * 60 * 60 * 1000)
+      : [],
+    onboarded: Boolean(raw.onboarded),
   };
 
   return applyDayRollover(state, today);

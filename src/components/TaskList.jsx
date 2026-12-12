@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   AlarmClock,
   ArrowRightCircle,
@@ -31,6 +31,79 @@ function dateLabel(key, todayKey, tomorrowKey) {
   if (key === todayKey) return 'Bugun';
   if (key === tomorrowKey) return 'Ertaga';
   return formatUzDate(keyToDate(key));
+}
+
+const SWIPE_TRIGGER = 90;
+
+/**
+ * Telefonda: o'ngga surish — bajarildi, chapga surish — o'chirish.
+ * Faqat gorizontal harakatda ishlaydi, sahifani aylantirishga xalaqit bermaydi.
+ */
+function SwipeRow({ children, onSwipeRight, onSwipeLeft, rightLabel }) {
+  const [dx, setDx] = useState(0);
+  const start = useRef(null);
+  const active = useRef(false);
+
+  const onTouchStart = (e) => {
+    const t = e.touches[0];
+    start.current = { x: t.clientX, y: t.clientY };
+    active.current = false;
+  };
+  const onTouchMove = (e) => {
+    if (!start.current) return;
+    const t = e.touches[0];
+    const mx = t.clientX - start.current.x;
+    const my = t.clientY - start.current.y;
+    if (!active.current) {
+      if (Math.abs(mx) < 12 || Math.abs(mx) < Math.abs(my) * 1.5) return;
+      active.current = true;
+    }
+    setDx(Math.max(-140, Math.min(140, mx)));
+  };
+  const onTouchEnd = () => {
+    if (active.current) {
+      if (dx > SWIPE_TRIGGER) {
+        navigator.vibrate?.(15);
+        onSwipeRight();
+      } else if (dx < -SWIPE_TRIGGER) {
+        navigator.vibrate?.(15);
+        onSwipeLeft();
+      }
+    }
+    start.current = null;
+    active.current = false;
+    setDx(0);
+  };
+
+  const progress = Math.min(1, Math.abs(dx) / SWIPE_TRIGGER);
+  return (
+    <div className="relative overflow-hidden rounded-2xl">
+      {dx !== 0 && (
+        <div
+          className={`absolute inset-0 flex items-center px-5 text-sm font-bold text-white ${
+            dx > 0 ? 'justify-start bg-emerald-500' : 'justify-end bg-rose-500'
+          }`}
+          style={{ opacity: 0.35 + progress * 0.65 }}
+        >
+          {dx > 0 ? (
+            <span className="flex items-center gap-2"><CheckCircle2 className="h-5 w-5" /> {rightLabel}</span>
+          ) : (
+            <span className="flex items-center gap-2">O‘chirish <Trash2 className="h-5 w-5" /></span>
+          )}
+        </div>
+      )}
+      <div
+        onTouchStart={onTouchStart}
+        onTouchMove={onTouchMove}
+        onTouchEnd={onTouchEnd}
+        onTouchCancel={onTouchEnd}
+        className={`relative ${dx === 0 ? 'transition-transform duration-200' : ''} ${dx !== 0 ? 'bg-white dark:bg-slate-900 rounded-2xl' : ''}`}
+        style={{ transform: `translateX(${dx}px)` }}
+      >
+        {children}
+      </div>
+    </div>
+  );
 }
 
 function TaskRow({ task, isDark, todayKey, tomorrowKey, onToggle, onEdit, onDelete, onFocus, drag }) {
@@ -257,32 +330,33 @@ export default function TaskList({
   return (
     <section className="rounded-3xl border border-slate-200/80 dark:border-slate-800/80 bg-white/90 dark:bg-slate-900/80 p-3.5 sm:p-6 shadow-xl shadow-slate-200/30 dark:shadow-black/25 backdrop-blur-md">
       {/* Sarlavha */}
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <div className="min-w-0">
           <h2 className="text-lg font-bold text-slate-900 dark:text-white">Vazifalar</h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             Bugun: {todayDone}/{todayAll.length} bajarildi
-            {remainingMinutes > 0 && ` · ~${remainingMinutes} daqiqa qoldi`}
+            {remainingMinutes > 0 && ` · ~${remainingMinutes} daq qoldi`}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           {carryCount > 0 && tab === 'today' && (
             <button
               onClick={onCarryOverTasks}
               title="Bajarilmagan bugungi vazifalarni ertaga ko‘chirish"
-              className="inline-flex items-center gap-1.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 p-2.5 sm:px-3 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-amber-500/50 hover:text-amber-500 transition cursor-pointer"
+              aria-label="Ertaga ko‘chirish"
+              className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-2.5 2xl:px-3 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-amber-500/50 hover:text-amber-500 transition cursor-pointer"
             >
-              <ArrowRightCircle className="h-4 w-4 text-amber-500" />
-              <span className="hidden sm:inline">Ertaga ko‘chirish</span>
+              <ArrowRightCircle className="h-4 w-4 shrink-0 text-amber-500" />
+              <span className="hidden sm:inline lg:hidden 2xl:inline">Ertaga ko‘chirish</span>
             </button>
           )}
           <button
             onClick={onAddTask}
-            className="hidden lg:inline-flex items-center gap-2 rounded-2xl bg-emerald-500 px-4 py-2.5 text-sm font-bold text-slate-950 shadow-lg shadow-emerald-500/20 hover:bg-emerald-400 transition cursor-pointer"
+            className="hidden lg:inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-2xl bg-emerald-500 px-4 text-sm font-bold text-slate-950 shadow-lg shadow-emerald-500/20 hover:bg-emerald-400 transition cursor-pointer"
             title="Yangi vazifa (N)"
           >
-            <Plus className="h-4 w-4" /> Yangi vazifa
-            <kbd className="rounded-md bg-slate-950/15 px-1.5 text-[10px] font-mono">N</kbd>
+            <Plus className="h-4 w-4 shrink-0" /> Yangi vazifa
+            <kbd className="hidden xl:inline rounded-md bg-slate-950/15 px-1.5 text-[10px] font-mono">N</kbd>
           </button>
         </div>
       </div>
@@ -359,6 +433,7 @@ export default function TaskList({
           <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input
             type="search"
+            data-task-search
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Qidirish..."
@@ -408,8 +483,13 @@ export default function TaskList({
               )}
               <div className="space-y-2">
                 {g.items.map((task) => (
-                  <TaskRow
+                  <SwipeRow
                     key={task.id}
+                    onSwipeRight={() => onToggleTask(task.id)}
+                    onSwipeLeft={() => onDeleteTask(task.id)}
+                    rightLabel={task.completed ? 'Qaytarish' : 'Bajarildi'}
+                  >
+                  <TaskRow
                     task={task}
                     isDark={isDark}
                     todayKey={todayKey}
@@ -420,6 +500,7 @@ export default function TaskList({
                     onFocus={onStartFocus}
                     drag={dragFor(task)}
                   />
+                  </SwipeRow>
                 ))}
               </div>
             </div>

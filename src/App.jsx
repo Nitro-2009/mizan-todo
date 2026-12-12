@@ -43,10 +43,12 @@ import TodayPanel from './components/TodayPanel';
 import WaterView from './components/WaterView';
 import ExpensesView from './components/ExpensesView';
 import SettingsView from './components/SettingsView';
+import Onboarding from './components/Onboarding';
 
 const REMINDER_PREF_KEY = 'mizan_prayer_reminders_v1';
 const FIRED_KEY = 'mizan_fired_reminders_v1';
 const LAST_CHECK_KEY = 'mizan_last_reminder_check_v1';
+const SIDEBAR_KEY = 'mizan_sidebar_open_v1';
 const CATCH_UP_MS = 10 * 60 * 1000; // ilova qayta ochilganda 10 daqiqagacha o'tkazib yuborilganlar ko'rsatiladi
 
 function readFired() {
@@ -108,6 +110,25 @@ export default function App() {
   const stateRef = useRef(state);
   const firedRef = useRef(readFired());
   const pendingLockRef = useRef(false);
+  const [sidebarOpen, setSidebarOpen] = useState(() => {
+    try {
+      return localStorage.getItem(SIDEBAR_KEY) !== 'false';
+    } catch {
+      return true;
+    }
+  });
+  const [navHidden, setNavHidden] = useState(false);
+
+  const toggleSidebar = useCallback(() => {
+    setSidebarOpen((open) => {
+      try {
+        localStorage.setItem(SIDEBAR_KEY, String(!open));
+      } catch {
+        // ignore
+      }
+      return !open;
+    });
+  }, []);
   stateRef.current = state;
 
   const systemDark = useSystemDark();
@@ -185,7 +206,7 @@ export default function App() {
         const cloud = await fetchCloudState(user.id);
         if (cloud) {
           skipCloudSaveRef.current = true;
-          setState(cloud);
+          setState((prev) => ({ ...cloud, onboarded: cloud.onboarded || prev.onboarded, userName: cloud.userName || prev.userName }));
         } else {
           await saveCloudState(user.id, stateRef.current);
         }
@@ -418,18 +439,59 @@ export default function App() {
 
   useEffect(() => {
     const handleKey = (e) => {
+      if (!stateRef.current.onboarded) return;
+      // Ctrl+B (Mac: ⌘+B) — yon panelni yopish/ochish
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        toggleSidebar();
+        return;
+      }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const tag = document.activeElement?.tagName;
       if (modalOpen || ['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) return;
-      if (e.key.toLowerCase() === 'n') {
+      const key = e.key.toLowerCase();
+      if (key === 'n') {
         e.preventDefault();
         setEditingTask(null);
         setModalOpen(true);
+      } else if (key === '/') {
+        // "/" — vazifalarni qidirish
+        e.preventDefault();
+        setActiveView('tasks');
+        setTimeout(() => document.querySelector('[data-task-search]')?.focus(), 50);
+      } else if (key === '[' || key === ']') {
+        toggleSidebar();
       }
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [modalOpen]);
+  }, [modalOpen, toggleSidebar]);
+
+  // Telefonda: pastga aylantirilganda pastki panel yashirinadi, yuqoriga — qaytadi
+  useEffect(() => {
+    let lastY = window.scrollY;
+    const onScroll = () => {
+      const y = window.scrollY;
+      if (Math.abs(y - lastY) < 8) return;
+      setNavHidden(y > lastY && y > 120);
+      lastY = y;
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  const handleSnooze = (alert, minutes) => {
+    const at = Date.now() + minutes * 60 * 1000;
+    const snooze = {
+      ...alert,
+      id: `snooze:${alert.kind}:${alert.refId}:${at}`,
+      at,
+      title: alert.title.startsWith('🔁') ? alert.title : `🔁 ${alert.title}`,
+    };
+    setState((prev) => ({ ...prev, snoozes: [...(prev.snoozes || []).filter((z) => z.at > Date.now()), snooze] }));
+    setAlerts((prev) => prev.filter((x) => x.id !== alert.id));
+    showToast(`${minutes} daqiqadan keyin yana eslatamiz ⏰`);
+  };
 
   /* ------------------------------ Vazifalar ------------------------------ */
 
@@ -809,6 +871,7 @@ export default function App() {
         onImport={handleImportData}
         onClearCompleted={handleClearCompleted}
         completedCount={state.tasks.filter((t) => t.completed && !t.isDaily).length}
+        onReplayOnboarding={() => setState((prev) => ({ ...prev, onboarded: false }))}
       />
     );
   }
@@ -830,9 +893,11 @@ export default function App() {
         cloudUser={cloudUser}
         onOpenAuth={() => setAuthModalOpen(true)}
         remindersOn={remindersOn}
+        open={sidebarOpen}
+        onToggle={toggleSidebar}
       />
 
-      <div className="relative lg:pl-64">
+      <div className={`relative transition-[padding] duration-300 ${sidebarOpen ? 'lg:pl-64' : 'lg:pl-0'}`}>
         <MobileHeader
           title={VIEW_META[view].label}
           remindersOn={remindersOn}
@@ -840,7 +905,7 @@ export default function App() {
         />
 
         <main className="mx-auto max-w-6xl space-y-4 px-3 pt-3 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-5 lg:px-8 lg:pt-8 lg:pb-12">
-          <h1 className="hidden lg:block text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+          <h1 className={`hidden lg:block text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white transition-[padding] duration-300 ${sidebarOpen ? '' : 'pl-12'}`}>
             {VIEW_META[view].label}
           </h1>
 
@@ -857,6 +922,7 @@ export default function App() {
               else if (a.kind === 'water') handleAddWater(1);
               setAlerts((prev) => prev.filter((x) => x.id !== a.id));
             }}
+            onSnooze={handleSnooze}
             onFocus={(a) => {
               const task = state.tasks.find((t) => t.id === a.refId);
               if (task) setFocusTask(task);
@@ -871,14 +937,14 @@ export default function App() {
       {view === 'tasks' && !focusTask && (
         <button
           onClick={openNewTask}
-          className="lg:hidden fixed right-4 z-30 bottom-[calc(5rem+env(safe-area-inset-bottom))] flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500 text-slate-950 shadow-xl shadow-emerald-500/40 active:scale-95 transition cursor-pointer"
+          className={`lg:hidden fixed right-4 z-30 transition-all duration-300 ${navHidden ? 'bottom-[calc(1rem+env(safe-area-inset-bottom))]' : 'bottom-[calc(5rem+env(safe-area-inset-bottom))]'} flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500 text-slate-950 shadow-xl shadow-emerald-500/40 active:scale-95 cursor-pointer`}
           aria-label="Yangi vazifa"
         >
           <Plus className="h-7 w-7" />
         </button>
       )}
 
-      <BottomNav views={views} active={view} onNavigate={navigate} badges={badges} />
+      <BottomNav views={views} active={view} onNavigate={navigate} badges={badges} hidden={navHidden && !focusTask} />
 
       <TaskModal
         key={editingTask?.id || (modalOpen ? 'new-open' : 'new-closed')}
@@ -905,6 +971,22 @@ export default function App() {
       />
 
       <Toast key={toast?.key} toast={toast} onClose={closeToast} />
+
+      {!state.onboarded && (
+        <Onboarding
+          initialName={state.userName}
+          modules={state.modules}
+          onToggleModule={(id, on) => setState((prev) => ({ ...prev, modules: { ...prev.modules, [id]: on } }))}
+          permission={permission}
+          onEnableNotifications={handleEnableNotifications}
+          onFinish={(userName) => {
+            setState((prev) => ({ ...prev, userName, onboarded: true }));
+            playSoftSuccess();
+            showToast(`Xush kelibsiz, ${userName}! 🎉`);
+            window.scrollTo({ top: 0 });
+          }}
+        />
+      )}
     </div>
   );
 }

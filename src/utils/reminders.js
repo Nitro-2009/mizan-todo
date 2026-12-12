@@ -152,5 +152,10 @@ export function buildReminders(state, { now = new Date(), horizonDays = HORIZON_
     }
   }
 
+  // 5) "Keyinroq eslat" (snooze) qilingan eslatmalar
+  for (const z of state.snoozes || []) {
+    push({ ...z, at: Number(z.at) });
+  }
+
   return list.sort((a, b) => a.at - b.at);
 }

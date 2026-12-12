@@ -3,7 +3,9 @@ import {
   BellRing,
   ChevronRight,
   Cloud,
-  CloudOff,
+  CloudUpload,
+  Keyboard,
+  PlayCircle,
   Download,
   Monitor,
   Moon,
@@ -87,6 +89,7 @@ export default function SettingsView({
   onImport,
   onClearCompleted,
   completedCount,
+  onReplayOnboarding,
 }) {
   const [nameDraft, setNameDraft] = useState(userName);
   const { installed } = useInstallPrompt();
@@ -302,17 +305,64 @@ export default function SettingsView({
           onClick={onOpenAuth}
           className="mt-2.5 flex w-full items-center gap-3 rounded-2xl border border-slate-200 dark:border-slate-800 px-3.5 py-3 text-left cursor-pointer hover:border-emerald-500/40"
         >
-          {cloudUser ? <Cloud className="h-5 w-5 text-emerald-500" /> : <CloudOff className="h-5 w-5 text-slate-400" />}
+          <span
+            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+              cloudUser ? 'bg-emerald-500/15 text-emerald-500' : 'bg-sky-500/15 text-sky-500'
+            }`}
+          >
+            {cloudUser ? <Cloud className="h-5 w-5" /> : <CloudUpload className="h-5 w-5" />}
+          </span>
           <span className="min-w-0 flex-1">
-            <span className="block text-sm font-semibold text-slate-900 dark:text-white">
-              {cloudUser ? 'Bulut bilan ulangan' : 'Bulutli sinxronizatsiya'}
+            <span className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white">
+              {cloudUser ? 'Bulut bilan ulangan' : 'Akkauntga kirish'}
+              {!cloudUser && (
+                <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold text-slate-500">
+                  ixtiyoriy
+                </span>
+              )}
             </span>
             <span className="block truncate text-xs text-slate-500 dark:text-slate-400">
-              {cloudUser ? cloudUser.email : 'Telefon va kompyuterda bir xil ma’lumotlar uchun kiring'}
+              {cloudUser
+                ? cloudUser.email
+                : 'Telefon va kompyuterda bir xil vazifalar. Bildirishnomalar uchun shart emas.'}
             </span>
           </span>
           <ChevronRight className="h-4 w-4 text-slate-400" />
         </button>
+      </Card>
+
+      <Card title="Yordam">
+        <button
+          onClick={onReplayOnboarding}
+          className="flex w-full items-center gap-3 rounded-2xl border border-slate-200 dark:border-slate-800 px-3.5 py-3 text-left hover:border-emerald-500/40 cursor-pointer"
+        >
+          <PlayCircle className="h-5 w-5 text-emerald-500" />
+          <span className="flex-1 text-sm font-semibold text-slate-900 dark:text-white">Tanishuvni qayta ko‘rish</span>
+          <ChevronRight className="h-4 w-4 text-slate-400" />
+        </button>
+        <div className="mt-3 hidden lg:block rounded-2xl bg-slate-50 dark:bg-slate-950/50 p-3.5">
+          <div className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-400">
+            <Keyboard className="h-4 w-4" /> Tezkor tugmalar
+          </div>
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs text-slate-600 dark:text-slate-300">
+            {[
+              ['N', 'Yangi vazifa'],
+              ['/', 'Qidirish'],
+              ['Ctrl + B', 'Menyuni yopish / ochish'],
+              ['Esc', 'Oynani yopish'],
+            ].map(([k, label]) => (
+              <div key={k} className="flex items-center gap-2">
+                <kbd className="min-w-[2rem] rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-1.5 py-0.5 text-center font-mono text-[11px] font-bold">
+                  {k}
+                </kbd>
+                {label}
+              </div>
+            ))}
+          </dl>
+        </div>
+        <p className="mt-3 lg:hidden text-xs text-slate-500 dark:text-slate-400">
+          💡 Vazifani o‘ngga suring — bajarildi, chapga — o‘chirish.
+        </p>
       </Card>
 
       <Card title="Ma’lumotlar" subtitle="Barcha ma’lumotlar qurilmangizda saqlanadi.">

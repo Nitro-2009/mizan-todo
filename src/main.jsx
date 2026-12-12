@@ -13,7 +13,7 @@ if ('serviceWorker' in navigator) {
 
   window.addEventListener('load', () => {
     navigator.serviceWorker
-      .register(`${import.meta.env.BASE_URL}sw.js`)
+      .register(`${import.meta.env.BASE_URL}sw.js`, { updateViaCache: 'none' })
       .then((reg) => {
         // Ilova qayta ochilganda yangilanishni tekshirish
         document.addEventListener('visibilitychange', () => {

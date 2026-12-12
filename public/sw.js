@@ -3,7 +3,7 @@
  * - Fon bildirishnomalari (Web Push) — ilova yopiq bo'lsa ham
  * - Bildirishnomadagi "Bajarildi" tugmasi
  */
-const VERSION = 'v5';
+const VERSION = 'v6';
 const SHELL_CACHE = `mizan-shell-${VERSION}`;
 const RUNTIME_CACHE = `mizan-runtime-${VERSION}`;
 const SCOPE = self.registration.scope; // masalan: https://site.github.io/mizan-todo/
@@ -47,10 +47,11 @@ self.addEventListener('fetch', (event) => {
   // API so'rovlari (Supabase, AlAdhan) — keshlanmaydi
   if (url.hostname.endsWith('supabase.co') || url.hostname === 'api.aladhan.com') return;
 
-  // Sahifa: avval tarmoq (yangi versiya), bo'lmasa keshdagi qobiq
+  // Sahifa: avval tarmoq (brauzer HTTP keshini chetlab — har doim eng yangi versiya),
+  // internet bo'lmasa keshdagi qobiq
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: 'no-cache' })
         .then((res) => {
           const copy = res.clone();
           caches.open(SHELL_CACHE).then((c) => c.put(scoped('./'), copy));

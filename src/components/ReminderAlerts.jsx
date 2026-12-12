@@ -1,4 +1,4 @@
-import { BellRing, CheckCircle2, Droplets, MoonStar, Play, Sun, X } from 'lucide-react';
+import { AlarmClockPlus, BellRing, CheckCircle2, Droplets, MoonStar, Play, Sun, X } from 'lucide-react';
 
 const KIND_STYLE = {
   task: { icon: BellRing, box: 'border-emerald-500/50 bg-emerald-500/15', dot: 'bg-emerald-500' },
@@ -9,7 +9,7 @@ const KIND_STYLE = {
 };
 
 /** Ilova ochiq paytda kelgan eslatmalar (ilova ichidagi banner) */
-export default function ReminderAlerts({ alerts, onDismiss, onDone, onFocus }) {
+export default function ReminderAlerts({ alerts, onDismiss, onDone, onFocus, onSnooze }) {
   if (!alerts.length) return null;
 
   return (
@@ -34,7 +34,16 @@ export default function ReminderAlerts({ alerts, onDismiss, onDone, onFocus }) {
                 )}
               </div>
             </div>
-            <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
+            <div className="flex flex-wrap items-center justify-end gap-2 self-end sm:self-center shrink-0">
+              {a.kind !== 'digest' && (
+                <button
+                  onClick={() => onSnooze(a, 10)}
+                  title="10 daqiqadan keyin yana eslatish"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300/70 dark:border-slate-600 px-3 py-1.5 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <AlarmClockPlus className="h-3.5 w-3.5" /> 10 daq
+                </button>
+              )}
               {a.kind === 'task' && (
                 <button
                   onClick={() => onFocus(a)}
