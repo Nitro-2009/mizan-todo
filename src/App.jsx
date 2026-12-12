@@ -1,39 +1,33 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  BarChart3,
-  Bell,
-  BellOff,
-  BellRing,
-  CheckCircle2,
-  Clock,
-  Cloud,
-  CloudOff,
-  ListTodo,
-  Moon,
-  MoonStar,
-  Play,
-  Sun,
-  X,
-} from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Plus } from 'lucide-react';
 import { supabase } from './lib/supabase';
 import { fetchCloudState, saveCloudState } from './utils/cloudSync';
-import { fetchPrayerTimesByCity } from './utils/prayerApi';
+import { fetchPrayerCalendar, fetchPrayerTimesByCity } from './utils/prayerApi';
 import {
+  applyDayRollover,
   calculateStreak,
-  getNextPrayer,
   getTodayKey,
   getTomorrowKey,
+  isTaskForToday,
   loadState,
+  normalizeState,
   saveState,
 } from './utils/storage';
+import { buildReminders } from './utils/reminders';
+import { getPermission, requestNotificationPermission, showSystemNotification } from './utils/notify';
 import {
-  playPrayerChime,
-  playSoftSuccess,
-  playTaskChime,
-  sendPrayerNotification,
-  sendTaskNotification,
-} from './utils/sound';
-import InstallBanner from './components/InstallBanner';
+  disablePush,
+  enablePush,
+  getPushSubscription,
+  isIOS,
+  isPushWanted,
+  isStandalone,
+  pushConfigured,
+  pushSupported,
+  syncPushReminders,
+} from './utils/push';
+import { playPrayerChime, playSoftSuccess, playTaskChime, playWaterDrop } from './utils/sound';
+import { BottomNav, MobileHeader, Sidebar, VIEW_META, getEnabledViews } from './components/Navigation';
 import GreetingCard from './components/GreetingCard';
 import PrayerPanel from './components/PrayerPanel';
 import TaskList from './components/TaskList';
@@ -42,71 +36,140 @@ import FocusTimer from './components/FocusTimer';
 import StatsView from './components/StatsView';
 import TimelineView from './components/TimelineView';
 import AuthModal from './components/AuthModal';
+import ReminderAlerts from './components/ReminderAlerts';
+import Toast from './components/Toast';
+import NotificationPrompt from './components/NotificationPrompt';
+import TodayPanel from './components/TodayPanel';
+import WaterView from './components/WaterView';
+import ExpensesView from './components/ExpensesView';
+import SettingsView from './components/SettingsView';
 
 const REMINDER_PREF_KEY = 'mizan_prayer_reminders_v1';
+const FIRED_KEY = 'mizan_fired_reminders_v1';
+const LAST_CHECK_KEY = 'mizan_last_reminder_check_v1';
+const CATCH_UP_MS = 10 * 60 * 1000; // ilova qayta ochilganda 10 daqiqagacha o'tkazib yuborilganlar ko'rsatiladi
+
+function readFired() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(FIRED_KEY) || '{}');
+    const cutoff = Date.now() - 2 * 24 * 60 * 60 * 1000;
+    return Object.fromEntries(Object.entries(raw).filter(([, ts]) => ts > cutoff));
+  } catch {
+    return {};
+  }
+}
+
+function readInitialView() {
+  if (typeof window === 'undefined') return 'tasks';
+  const params = new URLSearchParams(window.location.search);
+  const open = params.get('open');
+  if (open && VIEW_META[open]) return open;
+  if (window.location.hash === '#namoz') return 'prayers';
+  return 'tasks';
+}
+
+function useSystemDark() {
+  const [dark, setDark] = useState(() => window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? true);
+  useEffect(() => {
+    const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
+    if (!mq) return;
+    const fn = () => setDark(mq.matches);
+    mq.addEventListener?.('change', fn);
+    return () => mq.removeEventListener?.('change', fn);
+  }, []);
+  return dark;
+}
 
 export default function App() {
   const [state, setState] = useState(() => loadState());
-  const [activeTab, setActiveTab] = useState(() => {
-    if (typeof window !== 'undefined' && window.location.hash === '#namoz') {
-      return 'prayers';
-    }
-    return 'tasks';
-  });
+  const [activeView, setActiveView] = useState(readInitialView);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState(null);
   const [focusTask, setFocusTask] = useState(null);
   const [remindersEnabled, setRemindersEnabled] = useState(() => {
     try {
-      const saved = localStorage.getItem(REMINDER_PREF_KEY);
-      return saved === null ? true : saved === 'true';
+      return localStorage.getItem(REMINDER_PREF_KEY) !== 'false';
     } catch {
       return true;
     }
   });
-  const [activePrayerAlert, setActivePrayerAlert] = useState(null);
-  const [activeTaskAlert, setActiveTaskAlert] = useState(null);
-  const [toastMessage, setToastMessage] = useState('');
+  const [permission, setPermission] = useState(() => getPermission());
+  const [pushStatus, setPushStatus] = useState('off');
+  const [alerts, setAlerts] = useState([]);
+  const [toast, setToast] = useState(null);
   const [syncingCity, setSyncingCity] = useState(false);
   const [syncError, setSyncError] = useState('');
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [cloudUser, setCloudUser] = useState(null);
   const [syncStatus, setSyncStatus] = useState('idle');
-  const notifiedMapRef = useRef({});
+  const [tick, setTick] = useState(0); // har daqiqada eslatmalar ro'yxatini yangilash uchun
+
   const skipCloudSaveRef = useRef(false);
   const stateRef = useRef(state);
+  const firedRef = useRef(readFired());
+  const pendingLockRef = useRef(false);
+  stateRef.current = state;
 
-  useEffect(() => {
-    stateRef.current = state;
-  }, [state]);
-
-  const isDark = state.theme === 'dark';
+  const systemDark = useSystemDark();
+  const isDark = state.theme === 'dark' || (state.theme === 'system' && systemDark);
   const streak = calculateStreak(state.history, state.tasks, state.prayers);
+  const views = getEnabledViews(state.modules);
+  const view = activeView === 'settings' || views.includes(activeView) ? activeView : 'tasks';
 
-  const showToast = useCallback((msg) => {
-    setToastMessage(msg);
-  }, []);
+  const showToast = useCallback((message, action) => setToast({ message, action, key: Date.now() }), []);
+  const closeToast = useCallback(() => setToast(null), []);
 
-  useEffect(() => {
-    if (!toastMessage) return;
-    const id = setTimeout(() => setToastMessage(''), 3500);
-    return () => clearTimeout(id);
-  }, [toastMessage]);
+  /* ---------------------------- Asosiy effektlar ---------------------------- */
 
   useEffect(() => {
-    const root = document.documentElement;
-    if (isDark) {
-      root.classList.add('dark');
-    } else {
-      root.classList.remove('dark');
-    }
+    document.documentElement.classList.toggle('dark', isDark);
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', isDark ? '#070b14' : '#f1f5f9');
   }, [isDark]);
 
   useEffect(() => {
     saveState(state);
   }, [state]);
 
-  // Supabase auth sessiyasini kuzatish va bulutdan ma'lumotlarni yuklash
+  useEffect(() => {
+    try {
+      localStorage.setItem(REMINDER_PREF_KEY, String(remindersEnabled));
+    } catch {
+      // ignore
+    }
+  }, [remindersEnabled]);
+
+  // URL'dagi ?open=… va ?action=… parametrlarini tozalash (bir martalik)
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('action') === 'new-task') {
+      setEditingTask(null);
+      setModalOpen(true);
+    }
+    if (window.location.search || window.location.hash) {
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+  }, []);
+
+  // Daqiqalik "tik": kun almashuvi va eslatmalar ro'yxatini yangilash
+  useEffect(() => {
+    const onTick = () => {
+      setTick((t) => t + 1);
+      const today = getTodayKey();
+      if (stateRef.current.lastPrayerDate !== today) {
+        setState((prev) => applyDayRollover(prev, today));
+      }
+    };
+    const id = setInterval(onTick, 60 * 1000);
+    const onVisible = () => document.visibilityState === 'visible' && onTick();
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, []);
+
+  /* ------------------------------ Bulut (Supabase) ------------------------------ */
+
   useEffect(() => {
     if (!supabase) return;
 
@@ -122,7 +185,7 @@ export default function App() {
         const cloud = await fetchCloudState(user.id);
         if (cloud) {
           skipCloudSaveRef.current = true;
-          setState((prev) => ({ ...prev, ...cloud }));
+          setState(cloud);
         } else {
           await saveCloudState(user.id, stateRef.current);
         }
@@ -132,27 +195,19 @@ export default function App() {
       }
     };
 
-    supabase.auth.getSession().then(({ data }) => {
-      loadUserCloud(data?.session?.user || null);
+    supabase.auth.getSession().then(({ data }) => loadUserCloud(data?.session?.user || null));
+    const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_IN' || event === 'SIGNED_OUT') loadUserCloud(session?.user || null);
     });
-
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      loadUserCloud(session?.user || null);
-    });
-
-    return () => {
-      listener?.subscription?.unsubscribe();
-    };
+    return () => listener?.subscription?.unsubscribe();
   }, []);
 
-  // Har qanday o'zgarishni bulutga (Supabase) avtomatik saqlash
   useEffect(() => {
     if (!supabase || !cloudUser?.id) return;
     if (skipCloudSaveRef.current) {
       skipCloudSaveRef.current = false;
       return;
     }
-
     const timer = setTimeout(async () => {
       setSyncStatus('syncing');
       try {
@@ -162,152 +217,211 @@ export default function App() {
         setSyncStatus('error');
       }
     }, 800);
-
     return () => clearTimeout(timer);
   }, [state, cloudUser?.id]);
 
-  useEffect(() => {
+  /* ------------------------------ Namoz vaqtlari ------------------------------ */
+
+  const syncPrayerTimes = useCallback(async (city, { silent = false } = {}) => {
+    if (!silent) {
+      setSyncingCity(true);
+      setSyncError('');
+    }
+    const today = getTodayKey();
     try {
-      localStorage.setItem(REMINDER_PREF_KEY, String(remindersEnabled));
+      let days;
+      try {
+        days = await fetchPrayerCalendar(city, 10);
+      } catch {
+        days = { [today]: await fetchPrayerTimesByCity(city) };
+      }
+      setState((prev) => ({
+        ...prev,
+        city,
+        lastPrayerSyncDate: today,
+        prayerCalendar: { city, days },
+        prayers: prev.prayers.map((p) => ({ ...p, time: days[today]?.[p.id] || p.time })),
+      }));
+      if (!silent) showToast('Namoz vaqtlari yangilandi!');
+    } catch (err) {
+      if (!silent) setSyncError(err?.message || 'Vaqtlarni yangilab bo‘lmadi');
+    } finally {
+      if (!silent) setSyncingCity(false);
+    }
+  }, [showToast]);
+
+  // Namoz moduli yoqilgan bo'lsa — kuniga bir marta taqvimni yangilash
+  useEffect(() => {
+    if (!state.modules.prayers) return;
+    const today = getTodayKey();
+    const cal = state.prayerCalendar;
+    const fresh = state.lastPrayerSyncDate === today && cal?.city === state.city && cal?.days?.[today];
+    if (fresh) return;
+    syncPrayerTimes(state.city, { silent: true });
+  }, [state.modules.prayers, state.lastPrayerSyncDate, state.city, state.prayerCalendar, syncPrayerTimes]);
+
+  /* ------------------------------ Eslatmalar ------------------------------ */
+
+  const reminders = useMemo(
+    () => buildReminders(state),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [state.tasks, state.prayers, state.prayerCalendar, state.modules, state.preReminderMinutes, state.water, state.digest, tick]
+  );
+
+  const markFired = (id) => {
+    firedRef.current[id] = Date.now();
+    try {
+      localStorage.setItem(FIRED_KEY, JSON.stringify(firedRef.current));
     } catch {
       // ignore
     }
-  }, [remindersEnabled]);
-
-  // Shahar bo'yicha namoz vaqtlarini yuklash
-  const handleSyncCityTimes = useCallback(
-    async (targetCity) => {
-      setSyncingCity(true);
-      setSyncError('');
-      try {
-        const times = await fetchPrayerTimesByCity(targetCity);
-        const today = getTodayKey();
-        setState((prev) => ({
-          ...prev,
-          city: targetCity || prev.city,
-          lastPrayerSyncDate: today,
-          prayers: prev.prayers.map((p) => ({
-            ...p,
-            time: times[p.id] || p.time,
-          })),
-        }));
-        showToast('Namoz vaqtlari yangilandi!');
-      } catch (err) {
-        setSyncError(err?.message || 'Vaqtlarni yangilab bo‘lmadi');
-      } finally {
-        setSyncingCity(false);
-      }
-    },
-    [showToast]
-  );
-
-  const handleChangeCity = (newCity) => {
-    setState((prev) => ({ ...prev, city: newCity }));
-    handleSyncCityTimes(newCity);
   };
 
-  // Har kuni ilova ochilganda namoz vaqtlarini avtomatik yangilab turish
-  useEffect(() => {
-    const today = getTodayKey();
-    if (state.lastPrayerSyncDate === today) return;
+  const fireReminder = useCallback(
+    (r, { fromPush = false } = {}) => {
+      if (firedRef.current[r.id]) return;
+      markFired(r.id);
 
-    let cancelled = false;
-    const autoSync = async () => {
-      try {
-        const times = await fetchPrayerTimesByCity(state.city);
-        if (cancelled) return;
-        setState((prev) => ({
-          ...prev,
-          lastPrayerSyncDate: today,
-          prayers: prev.prayers.map((p) => ({
-            ...p,
-            time: times[p.id] || p.time,
-          })),
-        }));
-      } catch {
-        // Oflayn holatda mavjud vaqtlar saqlanib qoladi
+      if (r.kind === 'prayer') playPrayerChime();
+      else if (r.kind === 'task') playTaskChime();
+      else if (r.kind === 'water') playWaterDrop();
+      else playSoftSuccess();
+
+      setAlerts((prev) => [r, ...prev.filter((a) => a.tag !== r.tag)].slice(0, 3));
+
+      // Ilova ko'rinib turmagan bo'lsa — tizim bildirishnomasi.
+      // Push faol bo'lsa, uni server yuboradi (takrorlanmasligi uchun bu yerda ko'rsatmaymiz).
+      if (!fromPush && document.visibilityState === 'hidden' && pushStatus !== 'on') {
+        showSystemNotification(r);
       }
-    };
+    },
+    [pushStatus]
+  );
 
-    autoSync();
-    return () => {
-      cancelled = true;
-    };
-  }, [state.lastPrayerSyncDate, state.city]);
-
-  // Namoz vaqti va oldindan eslatish (pre-reminder) tekshiruvi
+  // Ilova ichidagi rejalovchi: ilova (yoki brauzer oynasi) ochiq bo'lganda ishlaydi
   useEffect(() => {
     if (!remindersEnabled) return;
-
-    const checkPrayerTime = () => {
-      const now = new Date();
-      const today = getTodayKey(now);
-      const currentTotalMins = now.getHours() * 60 + now.getMinutes();
-      const preOffset = Number(state.preReminderMinutes) || 0;
-
-      for (const p of state.prayers) {
-        if (p.completed) continue;
-        const [h, m] = (p.time || '00:00').split(':').map(Number);
-        if (!Number.isFinite(h) || !Number.isFinite(m)) continue;
-        const prayerMins = h * 60 + m;
-
-        // 1) Aynan namoz vaqti
-        if (currentTotalMins === prayerMins) {
-          const alertKey = `${today}_exact_${p.id}_${p.time}`;
-          if (!notifiedMapRef.current[alertKey]) {
-            notifiedMapRef.current[alertKey] = true;
-            playPrayerChime();
-            sendPrayerNotification(p);
-            setActivePrayerAlert({ ...p, isPre: false });
-          }
-        }
-
-        // 2) Oldindan eslatish (masalan, 10 daqiqa oldin)
-        if (preOffset > 0 && currentTotalMins === prayerMins - preOffset) {
-          const preKey = `${today}_pre_${preOffset}_${p.id}_${p.time}`;
-          if (!notifiedMapRef.current[preKey]) {
-            notifiedMapRef.current[preKey] = true;
-            playSoftSuccess();
-            sendPrayerNotification({
-              ...p,
-              note: `${p.name} namoziga ${preOffset} daqiqa qoldi (${p.time})`,
-            });
-            setActivePrayerAlert({ ...p, isPre: true, preOffset });
-          }
-        }
+    const check = () => {
+      const now = Date.now();
+      let last = Number(localStorage.getItem(LAST_CHECK_KEY)) || now - 30 * 1000;
+      last = Math.max(last, now - CATCH_UP_MS);
+      for (const r of reminders) {
+        if (r.at > last && r.at <= now) fireReminder(r);
       }
+      localStorage.setItem(LAST_CHECK_KEY, String(now));
+    };
+    check();
+    const id = setInterval(check, 15 * 1000);
+    return () => clearInterval(id);
+  }, [reminders, remindersEnabled, fireReminder]);
 
-      // 3) Rejalangan vazifa vaqti kelganda eslatish
-      const currentHHMM = `${String(now.getHours()).padStart(2, '0')}:${String(
-        now.getMinutes()
-      ).padStart(2, '0')}`;
-      for (const t of state.tasks) {
-        if (t.completed || !t.scheduledTime) continue;
-        if (t.scheduledTime === currentHHMM) {
-          const taskKey = `${today}_task_${t.id}_${t.scheduledTime}`;
-          if (!notifiedMapRef.current[taskKey]) {
-            notifiedMapRef.current[taskKey] = true;
-            playTaskChime();
-            sendTaskNotification(t);
-            setActiveTaskAlert(t);
-          }
+  /* ------------------------------ Web Push ------------------------------ */
+
+  const refreshPushStatus = useCallback(async () => {
+    if (!pushConfigured) return setPushStatus('unconfigured');
+    if (isIOS() && !isStandalone()) return setPushStatus('ios-install');
+    if (!pushSupported()) return setPushStatus('unsupported');
+    const perm = getPermission();
+    if (perm === 'denied') return setPushStatus('blocked');
+    const sub = await getPushSubscription().catch(() => null);
+    setPushStatus(sub && isPushWanted() ? 'on' : 'off');
+  }, []);
+
+  useEffect(() => {
+    refreshPushStatus();
+  }, [refreshPushStatus, permission]);
+
+  // Ruxsat bor, push istalgan, lekin obuna yo'q bo'lsa — avtomatik yoqish
+  useEffect(() => {
+    if (pushStatus !== 'off' || permission !== 'granted' || !isPushWanted() || !remindersEnabled) return;
+    enablePush()
+      .then((sub) => sub && setPushStatus('on'))
+      .catch(() => setPushStatus('error'));
+  }, [pushStatus, permission, remindersEnabled]);
+
+  // Eslatmalar ro'yxati o'zgarganda serverga yuborish (debounce)
+  const pushKey = useMemo(() => reminders.map((r) => `${r.id}@${r.at}`).join('|'), [reminders]);
+  useEffect(() => {
+    if (pushStatus !== 'on') return;
+    const list = remindersEnabled ? reminders : [];
+    const timer = setTimeout(() => {
+      syncPushReminders(list).catch(() => setPushStatus('error'));
+    }, 2500);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pushKey, pushStatus, remindersEnabled]);
+
+  /* -------------------- Bildirishnoma amallari ("Bajarildi") -------------------- */
+
+  const applyNotificationAction = useCallback((kind, refId) => {
+    if (kind === 'task') {
+      setState((prev) => {
+        const task = prev.tasks.find((t) => t.id === refId);
+        if (!task || task.completed) return prev;
+        return completeTaskInState(prev, refId, true);
+      });
+    } else if (kind === 'prayer' || kind === 'prayer-pre') {
+      setState((prev) => setPrayerDone(prev, refId, true));
+    } else if (kind === 'water') {
+      setState((prev) => addWaterInState(prev, 1));
+    }
+    setAlerts((prev) => prev.filter((a) => !(a.refId === refId && a.kind === kind)));
+  }, []);
+
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    const onMessage = (event) => {
+      const msg = event.data || {};
+      if (msg.type === 'NOTIFICATION_ACTION') {
+        if (msg.action === 'done') {
+          applyNotificationAction(msg.kind, msg.refId);
+          showToast('Belgilandi ✅');
+        } else if (msg.url) {
+          const open = new URL(msg.url).searchParams.get('open');
+          if (open && VIEW_META[open]) setActiveView(open);
         }
+      } else if (msg.type === 'PUSH_REMINDER' && msg.reminder?.id) {
+        fireReminder(msg.reminder, { fromPush: true });
       }
     };
+    navigator.serviceWorker.addEventListener('message', onMessage);
 
-    checkPrayerTime();
-    const interval = setInterval(checkPrayerTime, 5000);
-    return () => clearInterval(interval);
-  }, [remindersEnabled, state.prayers, state.preReminderMinutes, state.tasks]);
+    // Ilova yopiq paytda bildirishnomada bosilgan "Bajarildi" amallarini qo'llash
+    const applyPending = async () => {
+      if (pendingLockRef.current) return;
+      pendingLockRef.current = true;
+      try {
+        const cache = await caches.open('mizan-pending');
+        const key = new URL('./__pending-actions__', (await navigator.serviceWorker.ready).scope).href;
+        const res = await cache.match(key);
+        if (!res) return;
+        const list = await res.json();
+        await cache.delete(key);
+        list.forEach((a) => applyNotificationAction(a.kind, a.refId));
+        if (list.length) showToast(`${list.length} ta amal bildirishnomadan qo‘llandi ✅`);
+      } catch {
+        // ignore
+      } finally {
+        pendingLockRef.current = false;
+      }
+    };
+    applyPending();
+    const onVisible = () => document.visibilityState === 'visible' && applyPending();
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      navigator.serviceWorker.removeEventListener('message', onMessage);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [applyNotificationAction, fireReminder, showToast]);
 
-  // Quick shortcut: press "N" to add a new task
+  /* ------------------------------ Klaviatura ------------------------------ */
+
   useEffect(() => {
     const handleKey = (e) => {
-      if (
-        e.key.toLowerCase() === 'n' &&
-        !modalOpen &&
-        !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)
-      ) {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const tag = document.activeElement?.tagName;
+      if (modalOpen || ['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) return;
+      if (e.key.toLowerCase() === 'n') {
         e.preventDefault();
         setEditingTask(null);
         setModalOpen(true);
@@ -317,14 +431,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKey);
   }, [modalOpen]);
 
-  const updateTodayHistory = useCallback((prev, updater) => {
-    const today = getTodayKey();
-    const current = prev.history[today] || { tasksDone: 0, focusMinutes: 0, prayersDone: 0 };
-    return {
-      ...prev.history,
-      [today]: updater(current),
-    };
-  }, []);
+  /* ------------------------------ Vazifalar ------------------------------ */
 
   const handleSaveTask = (taskData) => {
     setState((prev) => {
@@ -334,9 +441,16 @@ export default function App() {
         : [taskData, ...prev.tasks];
       return { ...prev, tasks };
     });
+    if (!editingTask) playSoftSuccess();
+    if (taskData.scheduledTime && permission === 'default') {
+      showToast('Eslatma kelishi uchun bildirishnomalarga ruxsat bering', {
+        label: 'Ruxsat',
+        onClick: () => handleEnableNotifications(),
+      });
+    }
   };
 
-  const handleQuickAddTask = (title) => {
+  const handleQuickAddTask = ({ title, scheduledTime, dueDate, isDaily }) => {
     const newTask = {
       id: `task-${Date.now()}`,
       title,
@@ -344,53 +458,45 @@ export default function App() {
       category: 'ish',
       priority: 'orta',
       duration: 25,
-      scheduledTime: '',
-      dueDate: getTodayKey(),
-      isDaily: false,
+      scheduledTime: scheduledTime || '',
+      remindBefore: 0,
+      dueDate: isDaily ? null : dueDate || getTodayKey(),
+      isDaily: Boolean(isDaily),
       carriedOver: false,
       carriedOverFor: null,
       completed: false,
       createdAt: new Date().toISOString(),
       completedAt: null,
     };
-    setState((prev) => ({
-      ...prev,
-      tasks: [newTask, ...prev.tasks],
-    }));
+    setState((prev) => ({ ...prev, tasks: [newTask, ...prev.tasks] }));
     playSoftSuccess();
+    if (scheduledTime) showToast(`Eslatma qo‘yildi: ${scheduledTime}`);
   };
 
   const handleToggleTask = (id) => {
-    setState((prev) => {
-      let delta = 0;
-      const tasks = prev.tasks.map((t) => {
-        if (t.id !== id) return t;
-        const nextDone = !t.completed;
-        delta = nextDone ? 1 : -1;
-        if (nextDone) playSoftSuccess();
-        return {
-          ...t,
-          completed: nextDone,
-          completedAt: nextDone ? new Date().toISOString() : null,
-        };
-      });
-      const history = updateTodayHistory(prev, (h) => ({
-        ...h,
-        tasksDone: Math.max(0, (h.tasksDone || 0) + delta),
-      }));
-      return { ...prev, tasks, history };
-    });
-    if (activeTaskAlert?.id === id) {
-      setActiveTaskAlert(null);
-    }
+    const task = stateRef.current.tasks.find((t) => t.id === id);
+    if (!task) return;
+    if (!task.completed) playSoftSuccess();
+    setState((prev) => completeTaskInState(prev, id, !task.completed));
+    setAlerts((prev) => prev.filter((a) => !(a.kind === 'task' && a.refId === id)));
   };
 
   const handleDeleteTask = (id) => {
-    setState((prev) => ({
-      ...prev,
-      tasks: prev.tasks.filter((t) => t.id !== id),
-    }));
+    const index = stateRef.current.tasks.findIndex((t) => t.id === id);
+    const task = stateRef.current.tasks[index];
+    if (!task) return;
+    setState((prev) => ({ ...prev, tasks: prev.tasks.filter((t) => t.id !== id) }));
     if (focusTask?.id === id) setFocusTask(null);
+    showToast('Vazifa o‘chirildi', {
+      label: 'Qaytarish',
+      onClick: () =>
+        setState((prev) => {
+          if (prev.tasks.some((t) => t.id === id)) return prev;
+          const tasks = [...prev.tasks];
+          tasks.splice(Math.min(index, tasks.length), 0, task);
+          return { ...prev, tasks };
+        }),
+    });
   };
 
   const handleReorderTasks = (draggedId, targetId) => {
@@ -406,41 +512,36 @@ export default function App() {
   };
 
   const handleCarryOverTasks = () => {
+    const today = getTodayKey();
     const tomorrowKey = getTomorrowKey();
-    let movedCount = 0;
-    setState((prev) => {
-      const tasks = prev.tasks.map((t) => {
-        if (!t.completed && !t.isDaily) {
-          movedCount += 1;
-          return { ...t, carriedOver: true, carriedOverFor: tomorrowKey };
-        }
-        return t;
-      });
-      return { ...prev, tasks };
-    });
-    if (movedCount > 0) {
-      playSoftSuccess();
-      showToast(`${movedCount} ta bajarilmagan vazifa ertangi rejaga belgilandi`);
-    }
+    const ids = stateRef.current.tasks
+      .filter((t) => !t.completed && !t.isDaily && isTaskForToday(t, today))
+      .map((t) => t.id);
+    if (!ids.length) return;
+    setState((prev) => ({
+      ...prev,
+      tasks: prev.tasks.map((t) =>
+        ids.includes(t.id) ? { ...t, carriedOver: true, carriedOverFor: tomorrowKey } : t
+      ),
+    }));
+    playSoftSuccess();
+    showToast(`${ids.length} ta vazifa ertaga ko‘chirildi`);
   };
 
+  const handleClearCompleted = () => {
+    const count = stateRef.current.tasks.filter((t) => t.completed && !t.isDaily).length;
+    if (!count || !window.confirm(`${count} ta bajarilgan vazifa o‘chirilsinmi?`)) return;
+    setState((prev) => ({ ...prev, tasks: prev.tasks.filter((t) => !(t.completed && !t.isDaily)) }));
+    showToast(`${count} ta vazifa tozalandi`);
+  };
+
+  /* ------------------------------ Namoz / suv / xarajat ------------------------------ */
+
   const handleTogglePrayer = (id) => {
-    setState((prev) => {
-      const prayers = prev.prayers.map((p) => {
-        if (p.id !== id) return p;
-        if (!p.completed) playSoftSuccess();
-        return { ...p, completed: !p.completed };
-      });
-      const prayersDone = prayers.filter((p) => p.completed).length;
-      const history = updateTodayHistory(prev, (h) => ({
-        ...h,
-        prayersDone,
-      }));
-      return { ...prev, prayers, history };
-    });
-    if (activePrayerAlert?.id === id) {
-      setActivePrayerAlert(null);
-    }
+    const prayer = stateRef.current.prayers.find((p) => p.id === id);
+    if (prayer && !prayer.completed) playSoftSuccess();
+    setState((prev) => setPrayerDone(prev, id, !prayer?.completed));
+    setAlerts((prev) => prev.filter((a) => !(a.refId === id && a.kind.startsWith('prayer'))));
   };
 
   const handleUpdatePrayer = (id, patch) => {
@@ -450,310 +551,147 @@ export default function App() {
     }));
   };
 
+  const handleAddWater = (delta) => {
+    if (delta > 0) playWaterDrop();
+    setState((prev) => addWaterInState(prev, delta));
+    if (delta > 0) setAlerts((prev) => prev.filter((a) => a.kind !== 'water'));
+  };
+
+  const handleLogMinutes = useCallback((mins) => {
+    setState((prev) => {
+      const today = getTodayKey();
+      const h = prev.history[today] || { tasksDone: 0, focusMinutes: 0, prayersDone: 0 };
+      return {
+        ...prev,
+        focusMinutesTotal: prev.focusMinutesTotal + mins,
+        history: { ...prev.history, [today]: { ...h, focusMinutes: (h.focusMinutes || 0) + mins } },
+      };
+    });
+  }, []);
+
+  /* ------------------------------ Sozlamalar ------------------------------ */
+
+  async function handleEnableNotifications() {
+    const result = await requestNotificationPermission();
+    setPermission(result);
+    if (result === 'granted') {
+      setRemindersEnabled(true);
+      showToast('Bildirishnomalar yoqildi 🔔');
+      try {
+        const sub = await enablePush();
+        if (sub) setPushStatus('on');
+      } catch {
+        setPushStatus('error');
+      }
+    } else if (result === 'denied') {
+      showToast('Ruxsat berilmadi — brauzer sozlamalaridan yoqishingiz mumkin');
+    }
+  }
+
   const handleToggleReminders = async () => {
     const next = !remindersEnabled;
     setRemindersEnabled(next);
     if (next) {
-      if (
-        typeof window !== 'undefined' &&
-        'Notification' in window &&
-        Notification.permission === 'default'
-      ) {
-        await Notification.requestPermission().catch(() => { });
-      }
       playSoftSuccess();
+      if (getPermission() === 'default') await handleEnableNotifications();
     }
   };
 
-  const handleTestReminder = async () => {
-    if (
-      typeof window !== 'undefined' &&
-      'Notification' in window &&
-      Notification.permission === 'default'
-    ) {
-      await Notification.requestPermission().catch(() => { });
+  const handleTogglePush = async () => {
+    if (pushStatus === 'on') {
+      await disablePush();
+      setPushStatus('off');
+      showToast('Fon bildirishnomalari o‘chirildi');
+      return;
     }
-    const nextInfo = getNextPrayer(state.prayers);
-    const targetPrayer = nextInfo?.prayer || state.prayers[0];
-    playPrayerChime();
-    if (targetPrayer) {
-      sendPrayerNotification(targetPrayer);
-      setActivePrayerAlert({ ...targetPrayer, isPre: false });
+    if (getPermission() !== 'granted') {
+      await handleEnableNotifications();
+      return;
+    }
+    setPushStatus('pending');
+    try {
+      const sub = await enablePush();
+      setPushStatus(sub ? 'on' : 'error');
+      if (sub) showToast('Endi ilova yopiq bo‘lsa ham eslatmalar keladi 🔔');
+    } catch {
+      setPushStatus('error');
     }
   };
 
-  const handleLogMinutes = useCallback(
-    (mins) => {
-      setState((prev) => ({
-        ...prev,
-        focusMinutesTotal: prev.focusMinutesTotal + mins,
-        history: updateTodayHistory(prev, (h) => ({
-          ...h,
-          focusMinutes: (h.focusMinutes || 0) + mins,
-        })),
-      }));
-    },
-    [updateTodayHistory]
-  );
+  const handleTestNotification = async () => {
+    if (getPermission() === 'default') await handleEnableNotifications();
+    const r = {
+      id: `test-${Date.now()}`,
+      at: Date.now(),
+      kind: 'test',
+      refId: 'test',
+      title: '🔔 Mizan: sinov eslatmasi',
+      body: 'Bildirishnomalar ishlayapti! Vazifa vaqti kelganda aynan shunday xabar keladi.',
+      url: './',
+      tag: 'mizan-test',
+    };
+    playTaskChime();
+    const shown = await showSystemNotification(r);
+    if (!shown) showToast('Tizim bildirishnomasi ko‘rsatilmadi — ruxsatni tekshiring');
+  };
+
+  const handleToggleModule = (id, on) => {
+    setState((prev) => ({ ...prev, modules: { ...prev.modules, [id]: on } }));
+    const meta = VIEW_META[id];
+    showToast(on ? `“${meta.label}” yoqildi — menyuda paydo bo‘ldi` : `“${meta.label}” o‘chirildi`);
+  };
 
   const handleExportData = () => {
-    const blob = new Blob([JSON.stringify(state, null, 2)], {
-      type: 'application/json',
-    });
+    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
     a.download = `mizan-backup-${getTodayKey()}.json`;
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const handleImportData = (parsed) => {
     if (!parsed || !Array.isArray(parsed.tasks)) {
-      alert("Fayl formati mos kelmadi.");
+      alert('Fayl formati mos kelmadi.');
       return;
     }
-    setState((prev) => ({
-      ...prev,
-      ...parsed,
-      lastPrayerDate: getTodayKey(),
-    }));
-    showToast("Ma'lumotlar muvaffaqiyatli tiklandi!");
+    setState(normalizeState(parsed));
+    showToast('Ma’lumotlar muvaffaqiyatli tiklandi!');
   };
 
-  const navButtons = (
-    <>
-      <button
-        onClick={() => setActiveTab('tasks')}
-        className={`flex-1 md:flex-none inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${activeTab === 'tasks'
-          ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm'
-          : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-          }`}
-      >
-        <ListTodo className="h-3.5 w-3.5" />
-        <span>Vazifalar</span>
-      </button>
-      <button
-        onClick={() => setActiveTab('prayers')}
-        className={`flex-1 md:flex-none inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 sm:px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${activeTab === 'prayers'
-          ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm'
-          : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-          }`}
-      >
-        <MoonStar className="h-3.5 w-3.5" />
-        <span>Namozlar</span>
-      </button>
-      <button
-        onClick={() => setActiveTab('timeline')}
-        className={`flex-1 md:flex-none inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 sm:px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${activeTab === 'timeline'
-          ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm'
-          : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-          }`}
-      >
-        <Clock className="h-3.5 w-3.5" />
-        <span>Jadval</span>
-      </button>
-      <button
-        onClick={() => setActiveTab('stats')}
-        className={`flex-1 md:flex-none inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${activeTab === 'stats'
-          ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm'
-          : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-          }`}
-      >
-        <BarChart3 className="h-3.5 w-3.5" />
-        <span>Statistika</span>
-      </button>
-    </>
-  );
+  const navigate = (id) => {
+    setActiveView(id);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
-  return (
-    <div className="min-h-screen overflow-x-hidden bg-slate-100 text-slate-900 dark:bg-[#070b14] dark:text-slate-100 transition-colors duration-300">
-      {/* Subtle Ambient Background Glow */}
-      <div className="pointer-events-none fixed inset-0 overflow-hidden">
-        <div className="absolute -top-40 -left-40 h-96 w-96 rounded-full bg-emerald-500/10 blur-3xl" />
-        <div className="absolute top-1/3 -right-40 h-96 w-96 rounded-full bg-amber-500/10 blur-3xl" />
-      </div>
+  /* ------------------------------ Ko'rinish ------------------------------ */
 
-      {/* Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/85 dark:bg-[#070b14]/85 backdrop-blur-xl">
-        <div className="mx-auto max-w-6xl px-3 py-2.5 sm:px-6 sm:py-3">
-          <div className="flex items-center justify-between gap-2">
-            {/* Brand */}
-            <div className="flex items-center gap-2.5 min-w-0 shrink-0">
-              <img
-                src="/icon.svg"
-                alt="Mizan"
-                className="h-8 w-8 sm:h-9 sm:w-9 rounded-xl shadow-md shrink-0"
-              />
-              <div className="min-w-0">
-                <span className="text-base sm:text-lg font-extrabold tracking-tight text-slate-900 dark:text-white block leading-tight">
-                  Mizan
-                </span>
-                <span className="hidden sm:block text-[11px] text-slate-500 dark:text-slate-400">
-                  Vaqt, tartib va baraka
-                </span>
-              </div>
-            </div>
+  const todayKey = getTodayKey();
+  const todayActiveCount = state.tasks.filter((t) => !t.completed && isTaskForToday(t, todayKey)).length;
+  const badges = {
+    tasks: todayActiveCount,
+    prayers: state.modules.prayers ? state.prayers.filter((p) => !p.completed).length : 0,
+  };
+  const remindersOn = remindersEnabled && permission !== 'denied';
 
-            {/* Desktop Navigation Tabs */}
-            <nav className="hidden md:flex items-center rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/80 p-1">
-              {navButtons}
-            </nav>
+  const openNewTask = () => {
+    setEditingTask(null);
+    setModalOpen(true);
+  };
 
-            {/* Actions: Install + Cloud + Reminders + Theme */}
-            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-              <InstallBanner />
-              <button
-                onClick={() => setAuthModalOpen(true)}
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition cursor-pointer ${
-                  cloudUser
-                    ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-500'
-                    : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-400 hover:border-emerald-500/40'
-                }`}
-                title={
-                  cloudUser
-                    ? `Bulut bilan ulangan (${cloudUser.email})`
-                    : 'Bulutli sinxronizatsiya (Kirish)'
-                }
-              >
-                {cloudUser ? (
-                  <Cloud className={`h-4 w-4 ${syncStatus === 'syncing' ? 'animate-pulse' : ''}`} />
-                ) : (
-                  <CloudOff className="h-4 w-4" />
-                )}
-              </button>
-              <button
-                onClick={handleToggleReminders}
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition cursor-pointer ${remindersEnabled
-                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500/20'
-                  : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-400'
-                  }`}
-                title={
-                  remindersEnabled
-                    ? 'Vazifa va namoz eslatmalari yoqilgan'
-                    : 'Eslatmalarni yoqish'
-                }
-              >
-                {remindersEnabled ? <Bell className="h-4 w-4" /> : <BellOff className="h-4 w-4" />}
-              </button>
-              <button
-                onClick={() =>
-                  setState((prev) => ({
-                    ...prev,
-                    theme: prev.theme === 'dark' ? 'light' : 'dark',
-                  }))
-                }
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:border-emerald-500/40 transition cursor-pointer"
-                title={isDark ? "Yorug' rejim" : "Tungi rejim"}
-              >
-                {isDark ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4" />}
-              </button>
-            </div>
-          </div>
-
-          {/* Mobile Navigation Row */}
-          <nav className="mt-2.5 flex md:hidden items-center rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/80 p-1">
-            {navButtons}
-          </nav>
-        </div>
-      </header>
-
-      {/* Main Content */}
-      <main className="relative mx-auto max-w-6xl space-y-5 sm:space-y-6 px-3 py-4 sm:px-6 sm:py-6 pb-28">
-        {/* Toast Message */}
-        {toastMessage && (
-          <div className="fixed top-20 right-4 z-50 rounded-2xl border border-emerald-500/40 bg-slate-900/95 px-4 py-2.5 text-xs font-semibold text-emerald-300 shadow-xl backdrop-blur-md">
-            {toastMessage}
-          </div>
-        )}
-
-        {/* In-App Prayer Alert Banner */}
-        {activePrayerAlert && (
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-amber-500/50 bg-amber-500/15 px-4 py-3 text-sm shadow-lg backdrop-blur-md">
-            <div className="flex items-center gap-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-slate-950">
-                <BellRing className="h-4 w-4" />
-              </div>
-              <div>
-                <div className="font-bold text-slate-900 dark:text-amber-200">
-                  {activePrayerAlert.isPre
-                    ? `${activePrayerAlert.name} namoziga ${activePrayerAlert.preOffset} daqiqa qoldi (${activePrayerAlert.time})`
-                    : `Namoz vaqti: ${activePrayerAlert.name} (${activePrayerAlert.time})`}
-                </div>
-                <div className="text-xs text-slate-600 dark:text-amber-100/80">
-                  {activePrayerAlert.rakat || activePrayerAlert.note || 'Tayyorgarlik ko‘ring'}
-                </div>
-              </div>
-            </div>
-            <div className="flex items-center gap-2 self-end sm:self-center">
-              {!activePrayerAlert.isPre && (
-                <button
-                  onClick={() => handleTogglePrayer(activePrayerAlert.id)}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-emerald-400 cursor-pointer"
-                >
-                  <CheckCircle2 className="h-3.5 w-3.5" /> O‘qildi
-                </button>
-              )}
-              <button
-                onClick={() => setActivePrayerAlert(null)}
-                className="rounded-xl p-1.5 text-slate-500 hover:bg-slate-200/60 dark:hover:bg-slate-800 cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* In-App Task Alert Banner */}
-        {activeTaskAlert && (
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-emerald-500/50 bg-emerald-500/15 px-4 py-3 text-sm shadow-lg backdrop-blur-md">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500 text-slate-950">
-                <BellRing className="h-4 w-4" />
-              </div>
-              <div className="min-w-0">
-                <div className="font-bold text-slate-900 dark:text-emerald-200 truncate">
-                  Vazifa vaqti: {activeTaskAlert.title} ({activeTaskAlert.scheduledTime})
-                </div>
-                <div className="text-xs text-slate-600 dark:text-emerald-100/80">
-                  Davomiyligi: {activeTaskAlert.duration} daqiqa
-                </div>
-              </div>
-            </div>
-            <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
-              <button
-                onClick={() => {
-                  setFocusTask(activeTaskAlert);
-                  setActiveTaskAlert(null);
-                }}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-emerald-400 cursor-pointer"
-              >
-                <Play className="h-3.5 w-3.5" /> Fokus
-              </button>
-              <button
-                onClick={() => handleToggleTask(activeTaskAlert.id)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/20 px-3 py-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-200 hover:bg-emerald-500/30 cursor-pointer"
-              >
-                <CheckCircle2 className="h-3.5 w-3.5" /> Bajarildi
-              </button>
-              <button
-                onClick={() => setActiveTaskAlert(null)}
-                className="rounded-xl p-1.5 text-slate-500 hover:bg-slate-200/60 dark:hover:bg-slate-800 cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-        )}
-
-        <GreetingCard
-          userName={state.userName}
-          onUpdateName={(userName) => setState((prev) => ({ ...prev, userName }))}
-          prayers={state.prayers}
-          streak={streak}
-        />
-
-        {activeTab === 'tasks' ? (
+  let content;
+  if (view === 'tasks') {
+    content = (
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_340px] gap-5 items-start">
+        <div className="space-y-4 sm:space-y-5 min-w-0">
+          <GreetingCard
+            userName={state.userName}
+            onUpdateName={(userName) => setState((prev) => ({ ...prev, userName }))}
+            prayers={state.prayers}
+            streak={streak}
+            showPrayer={state.modules.prayers}
+          />
           <TaskList
             tasks={state.tasks}
             onToggleTask={handleToggleTask}
@@ -762,57 +700,185 @@ export default function App() {
               setEditingTask(task);
               setModalOpen(true);
             }}
-            onAddTask={() => {
-              setEditingTask(null);
-              setModalOpen(true);
-            }}
+            onAddTask={openNewTask}
             onQuickAddTask={handleQuickAddTask}
             onStartFocus={(task) => setFocusTask(task)}
             onReorderTasks={handleReorderTasks}
             onCarryOverTasks={handleCarryOverTasks}
             isDark={isDark}
           />
-        ) : activeTab === 'prayers' ? (
-          <div className="mx-auto max-w-2xl">
-            <PrayerPanel
-              prayers={state.prayers}
-              city={state.city}
-              onChangeCity={handleChangeCity}
-              onSyncCityTimes={handleSyncCityTimes}
-              syncingCity={syncingCity}
-              syncError={syncError}
-              preReminderMinutes={state.preReminderMinutes}
-              onChangePreReminder={(mins) =>
-                setState((prev) => ({ ...prev, preReminderMinutes: mins }))
-              }
-              onTogglePrayer={handleTogglePrayer}
-              onUpdatePrayer={handleUpdatePrayer}
-              remindersEnabled={remindersEnabled}
-              onToggleReminders={handleToggleReminders}
-              onTestReminder={handleTestReminder}
-            />
-          </div>
-        ) : activeTab === 'timeline' ? (
-          <TimelineView
-            tasks={state.tasks}
-            prayers={state.prayers}
-            onToggleTask={handleToggleTask}
-            onTogglePrayer={handleTogglePrayer}
-            onStartFocus={(task) => setFocusTask(task)}
+        </div>
+        <aside className="hidden lg:block sticky top-6">
+          <TodayPanel
+            state={state}
+            reminders={remindersOn ? reminders : []}
+            remindersOn={remindersOn}
+            onAddWater={handleAddWater}
+            onNavigate={navigate}
           />
-        ) : (
-          <StatsView
-            tasks={state.tasks}
-            prayers={state.prayers}
-            history={state.history}
-            focusMinutesTotal={state.focusMinutesTotal}
-            streak={streak}
-            userName={state.userName}
-            onExportData={handleExportData}
-            onImportData={handleImportData}
+        </aside>
+      </div>
+    );
+  } else if (view === 'prayers') {
+    content = (
+      <div className="mx-auto max-w-2xl">
+        <PrayerPanel
+          prayers={state.prayers}
+          city={state.city}
+          onChangeCity={(city) => syncPrayerTimes(city)}
+          onSyncCityTimes={(city) => syncPrayerTimes(city)}
+          syncingCity={syncingCity}
+          syncError={syncError}
+          preReminderMinutes={state.preReminderMinutes}
+          onChangePreReminder={(mins) => setState((prev) => ({ ...prev, preReminderMinutes: mins }))}
+          onTogglePrayer={handleTogglePrayer}
+          onUpdatePrayer={handleUpdatePrayer}
+          remindersEnabled={remindersOn}
+          onToggleReminders={handleToggleReminders}
+          onTestReminder={handleTestNotification}
+        />
+      </div>
+    );
+  } else if (view === 'timeline') {
+    content = (
+      <TimelineView
+        tasks={state.tasks}
+        prayers={state.modules.prayers ? state.prayers : []}
+        onToggleTask={handleToggleTask}
+        onTogglePrayer={handleTogglePrayer}
+        onStartFocus={(task) => setFocusTask(task)}
+      />
+    );
+  } else if (view === 'water') {
+    content = (
+      <WaterView
+        water={state.water}
+        onAdd={handleAddWater}
+        onUpdate={(patch) => setState((prev) => ({ ...prev, water: { ...prev.water, ...patch } }))}
+      />
+    );
+  } else if (view === 'expenses') {
+    content = (
+      <ExpensesView
+        expenses={state.expenses}
+        onAdd={(item) => {
+          setState((prev) => ({ ...prev, expenses: [item, ...prev.expenses] }));
+          playSoftSuccess();
+        }}
+        onDelete={(id) => setState((prev) => ({ ...prev, expenses: prev.expenses.filter((e) => e.id !== id) }))}
+      />
+    );
+  } else if (view === 'stats') {
+    content = (
+      <StatsView
+        tasks={state.tasks}
+        prayers={state.prayers}
+        history={state.history}
+        focusMinutesTotal={state.focusMinutesTotal}
+        streak={streak}
+        userName={state.userName}
+        showPrayers={state.modules.prayers}
+      />
+    );
+  } else {
+    content = (
+      <SettingsView
+        views={views}
+        onNavigate={navigate}
+        modules={state.modules}
+        onToggleModule={handleToggleModule}
+        permission={permission}
+        remindersEnabled={remindersEnabled}
+        onToggleReminders={handleToggleReminders}
+        onEnableNotifications={handleEnableNotifications}
+        onTestNotification={handleTestNotification}
+        pushStatus={pushStatus}
+        onTogglePush={handleTogglePush}
+        digest={state.digest}
+        onUpdateDigest={(patch) => setState((prev) => ({ ...prev, digest: { ...prev.digest, ...patch } }))}
+        theme={state.theme}
+        onSetTheme={(theme) => setState((prev) => ({ ...prev, theme }))}
+        userName={state.userName}
+        onUpdateName={(userName) => {
+          setState((prev) => ({ ...prev, userName }));
+          showToast('Saqlandi');
+        }}
+        cloudUser={cloudUser}
+        onOpenAuth={() => setAuthModalOpen(true)}
+        onExport={handleExportData}
+        onImport={handleImportData}
+        onClearCompleted={handleClearCompleted}
+        completedCount={state.tasks.filter((t) => t.completed && !t.isDaily).length}
+      />
+    );
+  }
+
+  return (
+    <div className="min-h-dvh overflow-x-hidden bg-slate-100 text-slate-900 dark:bg-[#070b14] dark:text-slate-100 transition-colors duration-300">
+      <div className="pointer-events-none fixed inset-0 overflow-hidden">
+        <div className="absolute -top-40 -left-40 h-96 w-96 rounded-full bg-emerald-500/10 blur-3xl" />
+        <div className="absolute top-1/3 -right-40 h-96 w-96 rounded-full bg-amber-500/10 blur-3xl" />
+      </div>
+
+      <Sidebar
+        views={views}
+        active={view}
+        onNavigate={navigate}
+        badges={badges}
+        isDark={isDark}
+        onToggleTheme={() => setState((prev) => ({ ...prev, theme: isDark ? 'light' : 'dark' }))}
+        cloudUser={cloudUser}
+        onOpenAuth={() => setAuthModalOpen(true)}
+        remindersOn={remindersOn}
+      />
+
+      <div className="relative lg:pl-64">
+        <MobileHeader
+          title={VIEW_META[view].label}
+          remindersOn={remindersOn}
+          onOpenSettings={() => navigate('settings')}
+        />
+
+        <main className="mx-auto max-w-6xl space-y-4 px-3 pt-3 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-5 lg:px-8 lg:pt-8 lg:pb-12">
+          <h1 className="hidden lg:block text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+            {VIEW_META[view].label}
+          </h1>
+
+          {remindersEnabled && (
+            <NotificationPrompt permission={permission} onEnable={handleEnableNotifications} />
+          )}
+
+          <ReminderAlerts
+            alerts={alerts}
+            onDismiss={(id) => setAlerts((prev) => prev.filter((a) => a.id !== id))}
+            onDone={(a) => {
+              if (a.kind === 'task') handleToggleTask(a.refId);
+              else if (a.kind.startsWith('prayer')) handleTogglePrayer(a.refId);
+              else if (a.kind === 'water') handleAddWater(1);
+              setAlerts((prev) => prev.filter((x) => x.id !== a.id));
+            }}
+            onFocus={(a) => {
+              const task = state.tasks.find((t) => t.id === a.refId);
+              if (task) setFocusTask(task);
+              setAlerts((prev) => prev.filter((x) => x.id !== a.id));
+            }}
           />
-        )}
-      </main>
+
+          {content}
+        </main>
+      </div>
+
+      {view === 'tasks' && !focusTask && (
+        <button
+          onClick={openNewTask}
+          className="lg:hidden fixed right-4 z-30 bottom-[calc(5rem+env(safe-area-inset-bottom))] flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500 text-slate-950 shadow-xl shadow-emerald-500/40 active:scale-95 transition cursor-pointer"
+          aria-label="Yangi vazifa"
+        >
+          <Plus className="h-7 w-7" />
+        </button>
+      )}
+
+      <BottomNav views={views} active={view} onNavigate={navigate} badges={badges} />
 
       <TaskModal
         key={editingTask?.id || (modalOpen ? 'new-open' : 'new-closed')}
@@ -837,6 +903,46 @@ export default function App() {
         syncStatus={syncStatus}
         onAuthSuccess={() => showToast('Akkauntga muvaffaqiyatli kirdingiz!')}
       />
+
+      <Toast key={toast?.key} toast={toast} onClose={closeToast} />
     </div>
   );
+}
+
+/* ------------------------------ Holat yordamchilari ------------------------------ */
+
+function bumpHistory(prev, patch) {
+  const today = getTodayKey();
+  const h = prev.history[today] || { tasksDone: 0, focusMinutes: 0, prayersDone: 0 };
+  return { ...prev.history, [today]: { ...h, ...patch(h) } };
+}
+
+function completeTaskInState(prev, id, done) {
+  const task = prev.tasks.find((t) => t.id === id);
+  if (!task || task.completed === done) return prev;
+  return {
+    ...prev,
+    tasks: prev.tasks.map((t) =>
+      t.id === id ? { ...t, completed: done, completedAt: done ? new Date().toISOString() : null } : t
+    ),
+    history: bumpHistory(prev, (h) => ({ tasksDone: Math.max(0, (h.tasksDone || 0) + (done ? 1 : -1)) })),
+  };
+}
+
+function setPrayerDone(prev, id, done) {
+  const prayers = prev.prayers.map((p) => (p.id === id ? { ...p, completed: done } : p));
+  return {
+    ...prev,
+    prayers,
+    history: bumpHistory(prev, () => ({ prayersDone: prayers.filter((p) => p.completed).length })),
+  };
+}
+
+function addWaterInState(prev, delta) {
+  const today = getTodayKey();
+  const current = prev.water.log?.[today] || 0;
+  return {
+    ...prev,
+    water: { ...prev.water, log: { ...prev.water.log, [today]: Math.max(0, current + delta) } },
+  };
 }

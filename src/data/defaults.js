@@ -108,39 +108,100 @@ export const DEFAULT_PRAYERS = [
 
 export const INITIAL_TASKS = [
   {
-    id: 'task-1',
+    id: 'task-welcome-1',
     title: 'Kunlik asosiy rejani ko‘rib chiqish',
     description: 'Eng muhim 3 ta vazifani belgilab, vaqt taqsimotini tekshirish.',
     category: 'ish',
     priority: 'yuqori',
     duration: 20,
     scheduledTime: '09:00',
+    remindBefore: 0,
+    dueDate: null,
+    isDaily: true,
+    carriedOver: false,
+    carriedOverFor: null,
     completed: false,
     createdAt: new Date().toISOString(),
     completedAt: null,
   },
   {
-    id: 'task-2',
-    title: '30 daqiqa kitob yoki maqola o‘qish',
-    description: 'Diqqatni chalg‘itmasdan bir bob o‘qib, qisqa xulosa yozish.',
-    category: 'oqish',
+    id: 'task-welcome-2',
+    title: 'Tezkor qo‘shishni sinab ko‘ring: “Kitob o‘qish 21:00”',
+    description: 'Vaqtni yozsangiz, vazifa o‘sha soatga rejalanadi va eslatma keladi.',
+    category: 'shaxsiy',
     priority: 'orta',
-    duration: 30,
-    scheduledTime: '14:00',
+    duration: 10,
+    scheduledTime: '',
+    remindBefore: 0,
+    dueDate: null,
+    isDaily: false,
+    carriedOver: false,
+    carriedOverFor: null,
     completed: false,
     createdAt: new Date().toISOString(),
     completedAt: null,
+  },
+];
+
+/**
+ * Asosiy ilova — "Vazifalar". Quyidagilar esa Menyu → Sozlamalar orqali
+ * yoqiladigan qo'shimcha imkoniyatlar (modullar).
+ */
+export const MODULES = [
+  {
+    id: 'prayers',
+    label: 'Namoz vaqtlari',
+    short: 'Namoz',
+    description: 'Shahringiz bo‘yicha 5 mahal namoz vaqti, oldindan eslatma va ado etilganlarni belgilash.',
   },
   {
-    id: 'task-3',
-    title: 'Kechki sayr va yengil mashqlar',
-    description: 'Toza havoda 25 daqiqa yurish.',
-    category: 'sogliq',
-    priority: 'past',
-    duration: 25,
-    scheduledTime: '18:30',
-    completed: false,
-    createdAt: new Date().toISOString(),
-    completedAt: null,
+    id: 'timeline',
+    label: 'Kun jadvali',
+    short: 'Jadval',
+    description: 'Vazifalar (va namozlar) soat bo‘yicha bitta xronologik tasmada.',
   },
+  {
+    id: 'water',
+    label: 'Suv balansi',
+    short: 'Suv',
+    description: 'Kunlik suv ichish maqsadi va har bir necha soatda eslatma.',
+  },
+  {
+    id: 'expenses',
+    label: 'Xarajatlar daftari',
+    short: 'Xarajat',
+    description: 'Kundalik xarajatlarni tez yozib borish, kunlik va oylik hisob.',
+  },
+  {
+    id: 'stats',
+    label: 'Statistika',
+    short: 'Statistika',
+    description: 'So‘nggi 7 kunlik faollik, fokus vaqti, seriya va kun xulosasini ulashish.',
+  },
+];
+
+export const DEFAULT_MODULES = {
+  prayers: false,
+  timeline: false,
+  water: false,
+  expenses: false,
+  stats: false,
+};
+
+export const EXPENSE_CATEGORIES = [
+  { id: 'oziq', label: 'Oziq-ovqat', color: '#10b981' },
+  { id: 'transport', label: 'Transport', color: '#38bdf8' },
+  { id: 'uy', label: 'Uy-ro‘zg‘or', color: '#a78bfa' },
+  { id: 'kommunal', label: 'Kommunal', color: '#f97316' },
+  { id: 'sogliq', label: 'Sog‘liq', color: '#fb7185' },
+  { id: 'talim', label: 'Ta’lim', color: '#facc15' },
+  { id: 'boshqa', label: 'Boshqa', color: '#94a3b8' },
+];
+
+export const REMIND_BEFORE_OPTIONS = [
+  { value: 0, label: 'O‘z vaqtida' },
+  { value: 5, label: '5 daqiqa oldin' },
+  { value: 15, label: '15 daqiqa oldin' },
+  { value: 30, label: '30 daqiqa oldin' },
+  { value: 60, label: '1 soat oldin' },
 ];

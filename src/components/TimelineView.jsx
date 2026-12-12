@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, Circle, Clock, MoonStar, Play } from 'lucide-react';
 import { CATEGORIES } from '../data/defaults';
-import { getTodayKey } from '../utils/storage';
+import { getTodayKey, isTaskForToday } from '../utils/storage';
 
 function toMinutes(hhmm) {
   const [h, m] = (hhmm || '00:00').split(':').map(Number);
@@ -25,9 +25,7 @@ export default function TimelineView({
   const todayKey = getTodayKey(now);
   const nowMins = now.getHours() * 60 + now.getMinutes();
 
-  const todayTasks = tasks.filter(
-    (t) => t.isDaily || !t.dueDate || t.dueDate === todayKey
-  );
+  const todayTasks = tasks.filter((t) => isTaskForToday(t, todayKey));
 
   const scheduledItems = [
     ...prayers.map((p) => ({
@@ -69,14 +67,20 @@ export default function TimelineView({
             </div>
             <div>
               <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
-                Bugungi kun tartibi (Time-Block)
+                Bugungi kun tartibi
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                5 mahal namoz va rejalangan vazifalar xronologiyasi
+                {prayers.length ? 'Namozlar va rejalangan vazifalar' : 'Soat belgilangan vazifalar'} vaqt bo‘yicha
               </p>
             </div>
           </div>
         </div>
+
+        {scheduledItems.length === 0 && (
+          <p className="mt-5 rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 py-8 text-center text-sm text-slate-500">
+            Bugun soat belgilangan vazifa yo‘q. Vazifaga vaqt qo‘shing — u shu yerda paydo bo‘ladi.
+          </p>
+        )}
 
         <div className="mt-5 relative space-y-3 pl-4 sm:pl-6 before:absolute before:left-[15px] sm:before:left-[23px] before:top-2 before:bottom-2 before:w-0.5 before:bg-slate-200 dark:before:bg-slate-800">
           {scheduledItems.map((item) => {

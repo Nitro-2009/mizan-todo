@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { RefreshCw, Sparkles, Clock, UserCheck, Pencil, Flame } from 'lucide-react';
 import { getTimePeriod, pickRandomGreeting, pickRandomWisdom } from '../data/greetings';
-import { formatCountdown, getNextPrayer } from '../utils/storage';
+import { formatCountdown, formatHHMM, formatUzDate, getNextPrayer } from '../utils/storage';
 
-export default function GreetingCard({ userName, onUpdateName, prayers, streak = 0 }) {
+export default function GreetingCard({ userName, onUpdateName, prayers, streak = 0, showPrayer = false }) {
   const [now, setNow] = useState(() => new Date());
   const [period, setPeriod] = useState(() => getTimePeriod(new Date()));
   const [greetingState, setGreetingState] = useState(() =>
@@ -40,33 +40,24 @@ export default function GreetingCard({ userName, onUpdateName, prayers, streak =
     setEditingName(false);
   };
 
-  const nextPrayerInfo = getNextPrayer(prayers, now);
+  const nextPrayerInfo = showPrayer ? getNextPrayer(prayers, now) : null;
 
-  const timeString = now.toLocaleTimeString('uz-UZ', {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: false,
-  });
+  const timeString = formatHHMM(now, true);
 
-  const dateString = now.toLocaleDateString('uz-UZ', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-  });
+  const dateString = formatUzDate(now);
 
   return (
     <section
-      className={`relative overflow-hidden rounded-3xl border border-slate-200/80 dark:border-slate-800/80 bg-white/90 dark:bg-slate-900/80 p-5 sm:p-7 shadow-xl shadow-slate-200/40 dark:shadow-black/30 backdrop-blur-md`}
+      className={`relative overflow-hidden rounded-3xl border border-slate-200/80 dark:border-slate-800/80 bg-white/90 dark:bg-slate-900/80 p-4 sm:p-6 shadow-xl shadow-slate-200/40 dark:shadow-black/30 backdrop-blur-md`}
     >
       <div
         className={`pointer-events-none absolute inset-0 bg-gradient-to-br ${period.gradient}`}
       />
 
-      <div className="relative flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-        <div className="space-y-3 max-w-2xl">
+      <div className="relative flex flex-col gap-3 sm:gap-5 lg:flex-row lg:items-center lg:justify-between">
+        <div className="space-y-2 sm:space-y-3 max-w-2xl">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-600 dark:text-emerald-300">
+            <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-600 dark:text-emerald-300">
               <Sparkles className="h-3.5 w-3.5" />
               {period.label} · {period.badge}
             </span>
@@ -114,7 +105,7 @@ export default function GreetingCard({ userName, onUpdateName, prayers, streak =
             )}
           </div>
 
-          <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight text-slate-900 dark:text-white leading-snug">
+          <h1 className="text-base sm:text-2xl lg:text-[28px] font-bold tracking-tight text-slate-900 dark:text-white leading-snug">
             {userName ? (
               <>
                 <span className="text-emerald-600 dark:text-emerald-400">{userName}, </span>
@@ -125,31 +116,32 @@ export default function GreetingCard({ userName, onUpdateName, prayers, streak =
             )}
           </h1>
 
-          <p className="text-xs sm:text-sm italic text-slate-500 dark:text-slate-400">
+          <p className="hidden sm:block text-xs sm:text-sm italic text-slate-500 dark:text-slate-400">
             {wisdomState.text}
           </p>
 
-          <div className="flex flex-wrap items-center gap-3 pt-1">
+          <div className="flex flex-wrap items-center gap-3 sm:pt-1">
             <button
               onClick={refreshGreeting}
+              title="Yangi tilak"
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50 dark:bg-slate-800/70 px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:border-emerald-500/40 hover:text-emerald-600 dark:hover:text-emerald-300 transition cursor-pointer"
             >
               <RefreshCw className="h-3.5 w-3.5" />
-              Yangi tilak
+              <span className="hidden sm:inline">Yangi tilak</span>
             </button>
-            <span className="text-xs capitalize text-slate-500 dark:text-slate-400">
+            <span className="text-xs text-slate-500 dark:text-slate-400">
               {dateString}
             </span>
           </div>
         </div>
 
         {/* Live Clock & Next Prayer Pill */}
-        <div className="flex flex-wrap sm:flex-nowrap lg:flex-col items-center lg:items-end justify-between gap-3 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-950/60 px-4 py-3.5 sm:px-5">
+        <div className={`${nextPrayerInfo ? 'flex' : 'hidden sm:flex'} flex-wrap sm:flex-nowrap lg:flex-col items-center lg:items-end justify-between gap-3 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-950/60 px-3 py-2 sm:px-5 sm:py-3`}>
           <div className="text-left lg:text-right">
-            <div className="font-mono-num text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
+            <div className="font-mono-num text-lg sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
               {timeString}
             </div>
-            <div className="text-[11px] uppercase tracking-wider text-slate-400">
+            <div className="hidden sm:block text-[11px] uppercase tracking-wider text-slate-400">
               Joriy vaqt
             </div>
           </div>

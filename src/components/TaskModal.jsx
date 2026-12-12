@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { X, Clock, Flag, Tag, CalendarClock, Repeat, CalendarDays } from 'lucide-react';
-import { CATEGORIES, PRIORITIES } from '../data/defaults';
+import { X, Clock, Flag, Tag, CalendarClock, Repeat, CalendarDays, Bell } from 'lucide-react';
+import { CATEGORIES, PRIORITIES, REMIND_BEFORE_OPTIONS } from '../data/defaults';
 import { getTodayKey, getTomorrowKey } from '../utils/storage';
 
 const DURATION_PRESETS = [15, 25, 45, 60, 90];
@@ -14,7 +14,10 @@ export default function TaskModal({ isOpen, onClose, onSave, editingTask }) {
   const [priority, setPriority] = useState(editingTask?.priority || 'orta');
   const [duration, setDuration] = useState(editingTask?.duration || 25);
   const [scheduledTime, setScheduledTime] = useState(editingTask?.scheduledTime || '');
-  const [dueDate, setDueDate] = useState(editingTask?.dueDate || todayKey);
+  const [dueDate, setDueDate] = useState(
+    (editingTask?.carriedOver && editingTask?.carriedOverFor) || editingTask?.dueDate || todayKey
+  );
+  const [remindBefore, setRemindBefore] = useState(Number(editingTask?.remindBefore) || 0);
   const [isDaily, setIsDaily] = useState(Boolean(editingTask?.isDaily));
 
   useEffect(() => {
@@ -39,10 +42,12 @@ export default function TaskModal({ isOpen, onClose, onSave, editingTask }) {
       priority,
       duration: Math.max(5, Number(duration) || 25),
       scheduledTime: scheduledTime.trim(),
-      dueDate: isDaily ? todayKey : dueDate || todayKey,
+      remindBefore: scheduledTime.trim() ? Number(remindBefore) || 0 : 0,
+      dueDate: isDaily ? null : dueDate || todayKey,
       isDaily,
-      carriedOver: editingTask?.carriedOver || false,
-      carriedOverFor: editingTask?.carriedOverFor || null,
+      // Sana qo'lda tanlangani uchun "ertaga ko'chirilgan" belgisi olib tashlanadi
+      carriedOver: false,
+      carriedOverFor: null,
       completed: editingTask?.completed || false,
       createdAt: editingTask?.createdAt || new Date().toISOString(),
       completedAt: editingTask?.completedAt || null,
@@ -51,8 +56,15 @@ export default function TaskModal({ isOpen, onClose, onSave, editingTask }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/70 p-2 sm:p-4 backdrop-blur-sm overflow-y-auto">
-      <div className="w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 shadow-2xl mx-auto my-auto">
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/70 sm:p-4 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <div
+        className="w-full sm:max-w-lg max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-slate-300 dark:bg-slate-700 sm:hidden" />
         <div className="flex items-center justify-between">
           <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
             {editingTask ? 'Vazifani tahrirlash' : 'Yangi vazifa qo‘shish'}
@@ -77,7 +89,7 @@ export default function TaskModal({ isOpen, onClose, onSave, editingTask }) {
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="Masalan: Loyiha dizaynini yakunlash"
-              className="w-full min-w-0 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 px-3.5 py-2.5 text-sm text-slate-900 dark:text-white outline-none focus:border-emerald-500"
+              className="w-full min-w-0 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 px-3.5 py-2.5 text-base sm:text-sm text-slate-900 dark:text-white outline-none focus:border-emerald-500"
             />
           </div>
 
@@ -190,9 +202,26 @@ export default function TaskModal({ isOpen, onClose, onSave, editingTask }) {
                 onChange={(e) => setScheduledTime(e.target.value)}
                 className="font-mono-num w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 px-3 py-2 text-sm text-slate-900 dark:text-white outline-none focus:border-emerald-500"
               />
-              <p className="mt-1 text-[11px] text-slate-400">
-                Ixtiyoriy: vazifa boshlanish soati
-              </p>
+              {scheduledTime ? (
+                <label className="mt-2 flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5">
+                  <Bell className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+                  <select
+                    value={remindBefore}
+                    onChange={(e) => setRemindBefore(Number(e.target.value))}
+                    className="flex-1 min-w-0 bg-transparent text-xs font-semibold text-emerald-700 dark:text-emerald-200 outline-none cursor-pointer"
+                  >
+                    {REMIND_BEFORE_OPTIONS.map((o) => (
+                      <option key={o.value} value={o.value} className="bg-white dark:bg-slate-900">
+                        Eslatma: {o.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : (
+                <p className="mt-1 text-[11px] text-slate-400">
+                  Soat belgilasangiz — vaqtida bildirishnoma keladi
+                </p>
+              )}
             </div>
           </div>
 
@@ -264,17 +293,17 @@ export default function TaskModal({ isOpen, onClose, onSave, editingTask }) {
             </div>
           </button>
 
-          <div className="flex justify-end gap-2.5 pt-2">
+          <div className="sticky bottom-0 -mx-4 sm:mx-0 flex justify-end gap-2.5 border-t border-slate-200 dark:border-slate-800 sm:border-0 bg-white dark:bg-slate-900 px-4 sm:px-0 pt-3 pb-1">
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              className="flex-1 sm:flex-none rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
             >
               Bekor qilish
             </button>
             <button
               type="submit"
-              className="rounded-xl bg-emerald-500 px-5 py-2 text-xs font-bold text-slate-950 shadow-lg shadow-emerald-500/25 hover:bg-emerald-400 cursor-pointer"
+              className="flex-1 sm:flex-none rounded-xl bg-emerald-500 px-5 py-3 sm:py-2 text-xs font-bold text-slate-950 shadow-lg shadow-emerald-500/25 hover:bg-emerald-400 cursor-pointer"
             >
               {editingTask ? 'Saqlash' : 'Qo‘shish'}
             </button>

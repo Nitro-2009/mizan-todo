@@ -83,83 +83,13 @@ export function playTaskChime() {
 }
 
 /**
- * Brauzer yoki PWA tizim bildirishnomasini yuborish (havola bilan)
+ * Suv ichish eslatmasi uchun yengil "tomchi" ovozi
  */
-export async function sendPrayerNotification(prayer) {
-  if (typeof window === 'undefined' || !('Notification' in window)) return false;
-  if (Notification.permission !== 'granted') return false;
-
-  const title = `Namoz vaqti: ${prayer.name} (${prayer.time})`;
-  const body = prayer.note
-    ? `${prayer.note} — Ilovani ochish uchun bosing`
-    : `${prayer.rakat || 'Namoz vaqti kirdi'} — Ilovani ochish uchun bosing`;
-
-  const options = {
-    body,
-    icon: '/icon.svg',
-    badge: '/icon.svg',
-    tag: `mizan-prayer-${prayer.id}`,
-    renotify: true,
-    vibrate: [200, 100, 200],
-    data: { url: '/?source=prayer-reminder#namoz' },
-  };
-
-  try {
-    if ('serviceWorker' in navigator) {
-      const reg = await navigator.serviceWorker.getRegistration();
-      if (reg && reg.showNotification) {
-        await reg.showNotification(title, options);
-        return true;
-      }
-    }
-    const notif = new Notification(title, options);
-    notif.onclick = () => {
-      window.focus();
-      window.location.hash = '#namoz';
-      notif.close();
-    };
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Rejalangan vazifa vaqti kelganda tizim bildirishnomasini yuborish
- */
-export async function sendTaskNotification(task) {
-  if (typeof window === 'undefined' || !('Notification' in window)) return false;
-  if (Notification.permission !== 'granted') return false;
-
-  const title = `Vazifa vaqti: ${task.title}`;
-  const body = `${task.scheduledTime} · Davomiyligi: ${task.duration} daqiqa — Boshlash uchun bosing`;
-
-  const options = {
-    body,
-    icon: '/icon.svg',
-    badge: '/icon.svg',
-    tag: `mizan-task-${task.id}`,
-    renotify: true,
-    vibrate: [150, 80, 150],
-    data: { url: '/?source=task-reminder#vazifalar' },
-  };
-
-  try {
-    if ('serviceWorker' in navigator) {
-      const reg = await navigator.serviceWorker.getRegistration();
-      if (reg && reg.showNotification) {
-        await reg.showNotification(title, options);
-        return true;
-      }
-    }
-    const notif = new Notification(title, options);
-    notif.onclick = () => {
-      window.focus();
-      window.location.hash = '#vazifalar';
-      notif.close();
-    };
-    return true;
-  } catch {
-    return false;
-  }
+export function playWaterDrop() {
+  const ctx = getAudioContext();
+  if (!ctx) return false;
+  const now = ctx.currentTime;
+  playTone(ctx, 880, now, 0.18, 0.12, 'sine');
+  playTone(ctx, 1320, now + 0.08, 0.25, 0.08, 'sine');
+  return true;
 }

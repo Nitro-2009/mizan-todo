@@ -4,12 +4,10 @@ import {
   Check,
   CheckCircle2,
   Copy,
-  Download,
   Flame,
   MoonStar,
   Share2,
   TrendingUp,
-  Upload,
 } from 'lucide-react';
 import { CATEGORIES, PRIORITIES } from '../data/defaults';
 import { getLast7DaysStats } from '../utils/storage';
@@ -21,21 +19,19 @@ export default function StatsView({
   focusMinutesTotal,
   streak = 0,
   userName = '',
-  onExportData,
-  onImportData,
+  showPrayers = false,
 }) {
   const [selectedDay, setSelectedDay] = useState(null);
   const [copied, setCopied] = useState(false);
 
   const totalTasks = tasks.length;
-  const completedTasks = tasks.filter((t) => t.completed).length;
+  const completedTasks = tasks.filter((t) => t.completed).length; // umumiy
   const completionRate = totalTasks ? Math.round((completedTasks / totalTasks) * 100) : 0;
   const prayersDone = prayers.filter((p) => p.completed).length;
 
   const summaryText = `🌙 Mizan — Kunlik natijam${userName ? ` (${userName})` : ''}:
 ✅ Vazifalar: ${completedTasks}/${totalTasks} (${completionRate}%)
-🕌 Namozlar: ${prayersDone}/5
-⏱ Fokus vaqti: ${focusMinutesTotal} daqiqa
+${showPrayers ? `🕌 Namozlar: ${prayersDone}/5\n` : ''}⏱ Fokus vaqti: ${focusMinutesTotal} daqiqa
 🔥 Seriya: ${streak} kun`;
 
   const handleCopySummary = async () => {
@@ -48,9 +44,9 @@ export default function StatsView({
     }
   };
 
-  const telegramShareUrl = `https://t.me/share/url?url=${encodeURIComponent(
-    typeof window !== 'undefined' ? window.location.origin : ''
-  )}&text=${encodeURIComponent(summaryText)}`;
+  const appUrl =
+    typeof window !== 'undefined' ? window.location.href.split(/[?#]/)[0] : '';
+  const telegramShareUrl = `https://t.me/share/url?url=${encodeURIComponent(appUrl)}&text=${encodeURIComponent(summaryText)}`;
 
   const weekData = getLast7DaysStats(history, tasks, prayers);
   const maxTasksInWeek = Math.max(3, ...weekData.map((d) => d.tasksDone));
@@ -68,25 +64,10 @@ export default function StatsView({
     count: tasks.filter((t) => t.priority === p.id).length,
   }));
 
-  const handleFileUpload = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      try {
-        const parsed = JSON.parse(ev.target.result);
-        onImportData(parsed);
-      } catch {
-        alert("Noto'g'ri JSON fayl!");
-      }
-    };
-    reader.readAsText(file);
-  };
-
   return (
     <div className="space-y-6">
       {/* KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className={`grid grid-cols-2 ${showPrayers ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-3 sm:gap-4`}>
         <div className="rounded-3xl border border-slate-200/80 dark:border-slate-800/80 bg-white/90 dark:bg-slate-900/80 p-5 shadow-lg">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
@@ -119,6 +100,7 @@ export default function StatsView({
           </div>
         </div>
 
+        {showPrayers && (
         <div className="rounded-3xl border border-slate-200/80 dark:border-slate-800/80 bg-white/90 dark:bg-slate-900/80 p-5 shadow-lg">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
@@ -134,6 +116,7 @@ export default function StatsView({
             {Math.round((prayersDone / 5) * 100)}% ado etildi
           </div>
         </div>
+        )}
 
         <div className="rounded-3xl border border-slate-200/80 dark:border-slate-800/80 bg-white/90 dark:bg-slate-900/80 p-5 shadow-lg">
           <div className="flex items-center justify-between">
@@ -212,9 +195,11 @@ export default function StatsView({
                 <span>
                   Vazifalar: <strong className="text-emerald-500">{activeDay.tasksDone}</strong>
                 </span>
-                <span>
-                  Namozlar: <strong className="text-amber-500">{activeDay.prayersDone}/5</strong>
-                </span>
+                {showPrayers && (
+                  <span>
+                    Namozlar: <strong className="text-amber-500">{activeDay.prayersDone}/5</strong>
+                  </span>
+                )}
                 <span>
                   Fokus: <strong className="text-sky-500">{activeDay.focusMinutes} daq</strong>
                 </span>
@@ -307,32 +292,6 @@ export default function StatsView({
             </div>
           </div>
 
-          {/* Backup / Restore */}
-          <div className="rounded-3xl border border-slate-200/80 dark:border-slate-800/80 bg-white/90 dark:bg-slate-900/80 p-5 shadow-xl">
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-              Ma’lumotlarni saqlash
-            </h3>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              Rejalaringizni JSON fayl sifatida yuklab oling yoki tiklang.
-            </p>
-            <div className="mt-3 flex gap-2">
-              <button
-                onClick={onExportData}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
-              >
-                <Download className="h-3.5 w-3.5" /> Eksport
-              </button>
-              <label className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer">
-                <Upload className="h-3.5 w-3.5" /> Import
-                <input
-                  type="file"
-                  accept="application/json"
-                  onChange={handleFileUpload}
-                  className="hidden"
-                />
-              </label>
-            </div>
-          </div>
         </div>
       </div>
     </div>
