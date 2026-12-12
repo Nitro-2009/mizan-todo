@@ -29,6 +29,11 @@ create policy "Users can update their own state"
   using (auth.uid() = user_id)
   with check (auth.uid() = user_id);
 
+-- Ba'zi loyihalarda jadvallarga ruxsat avtomatik berilmaydi — aniq beramiz
+grant usage on schema public to anon, authenticated, service_role;
+grant select, insert, update on public.mizan_user_states to authenticated;
+grant all on public.mizan_user_states to service_role;
+
 -- 2) Fon bildirishnomalari (Web Push) ---------------------------------
 -- Bu jadvallarga faqat "mizan-push" Edge Function (service role) kiradi,
 -- shuning uchun RLS yoqilgan va hech qanday ochiq policy yo'q.
@@ -54,6 +59,9 @@ create index if not exists mizan_push_queue_due_idx
 
 alter table public.mizan_push_devices enable row level security;
 alter table public.mizan_push_queue enable row level security;
+
+grant all on public.mizan_push_devices to service_role;
+grant all on public.mizan_push_queue to service_role;
 
 -- 3) Har daqiqada vaqti kelgan eslatmalarni yuborish (pg_cron + pg_net) --
 -- Quyidagi 3 qiymatni o'zingiznikiga almashtiring:

@@ -25,3 +25,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Supabase CLI va to'ldirilgan SQL (maxfiy qiymatlar)
+*.local.sql
+supabase/.temp
