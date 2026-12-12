@@ -37,6 +37,8 @@ function Switch({ on, color = 'bg-emerald-500' }) {
   );
 }
 
+const OFFICIAL_URL = 'https://nitro-2009.github.io/mizan-todo/';
+
 const PUSH_TEXT = {
   on: { label: 'Faol', tone: 'text-emerald-500', hint: 'Ilova va brauzer yopiq bo‘lsa ham eslatmalar keladi.' },
   off: { label: 'O‘chiq', tone: 'text-slate-400', hint: 'Yoqsangiz, ilova yopiq bo‘lganda ham eslatmalar keladi.' },
@@ -58,9 +60,9 @@ const PUSH_TEXT = {
     hint: 'Bu brauzer fon bildirishnomalarini qo‘llamaydi. Ilova ochiq bo‘lganda eslatmalar keladi.',
   },
   unconfigured: {
-    label: 'Server sozlanmagan',
-    tone: 'text-slate-400',
-    hint: 'Hozircha eslatmalar ilova (yoki brauzer oynasi) ochiq bo‘lganda keladi. To‘liq fon rejimi uchun server sozlanishi kerak (README).',
+    label: 'Bu nusxada yo‘q',
+    tone: 'text-amber-500',
+    hint: 'Siz ilovaning serverga ulanmagan nusxasini ochgansiz. Fon bildirishnomalari rasmiy manzilda ishlaydi.',
   },
 };
 
@@ -188,7 +190,6 @@ export default function SettingsView({
             <Switch on={remindersEnabled} />
           </button>
 
-          {pushStatus !== 'unconfigured' && (
           <button
             onClick={onTogglePush}
             disabled={['unconfigured', 'unsupported', 'pending', 'ios-install'].includes(pushStatus) || !remindersEnabled}
@@ -203,6 +204,13 @@ export default function SettingsView({
             </span>
             <Switch on={pushStatus === 'on'} />
           </button>
+          {pushStatus === 'unconfigured' && (
+            <a
+              href={OFFICIAL_URL}
+              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-4 py-2.5 text-sm font-bold text-slate-950 hover:bg-emerald-400"
+            >
+              Rasmiy ilovani ochish
+            </a>
           )}
 
           <button
