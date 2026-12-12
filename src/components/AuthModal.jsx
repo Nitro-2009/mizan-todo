@@ -85,24 +85,9 @@ export default function AuthModal({ isOpen, onClose, user, syncStatus, onAuthSuc
         </div>
 
         {!isCloudConfigured ? (
-          <div className="mt-4 space-y-3 text-xs text-slate-600 dark:text-slate-300">
-            <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-amber-700 dark:text-amber-200">
-              Hozircha ilova lokal rejimda ishlamoqda. Bulutli bazani (Supabase) ulash uchun:
-            </div>
-            <ol className="list-decimal space-y-1.5 pl-4">
-              <li>
-                <strong>supabase.com</strong> da bepul loyiha oching.
-              </li>
-              <li>
-                Loyihadagi <code className="font-mono-num text-emerald-500">supabase_schema.sql</code> kodini Supabase <strong>SQL Editor</strong> da ishga tushiring.
-              </li>
-              <li>
-                <code className="font-mono-num text-emerald-500">.env</code> fayliga{' '}
-                <code className="font-mono-num">VITE_SUPABASE_URL</code> va{' '}
-                <code className="font-mono-num">VITE_SUPABASE_ANON_KEY</code> kalitlarini kiriting (Vercel/Netlify da ham Environment Variables ga qo‘shing).
-              </li>
-            </ol>
-          </div>
+          <p className="mt-4 rounded-2xl bg-slate-100 dark:bg-slate-800/70 p-3.5 text-sm text-slate-600 dark:text-slate-300">
+            Bulutli sinxronizatsiya hozircha mavjud emas. Ma’lumotlaringiz shu qurilmada xavfsiz saqlanmoqda.
+          </p>
         ) : user ? (
           <div className="mt-5 space-y-4">
             <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4">

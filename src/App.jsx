@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { ArrowRightCircle, Plus } from 'lucide-react';
 import { supabase } from './lib/supabase';
 import { fetchCloudState, saveCloudState } from './utils/cloudSync';
 import { fetchPrayerCalendar, fetchPrayerTimesByCity } from './utils/prayerApi';
@@ -44,6 +44,7 @@ import WaterView from './components/WaterView';
 import ExpensesView from './components/ExpensesView';
 import SettingsView from './components/SettingsView';
 import Onboarding from './components/Onboarding';
+import ConfirmDialog from './components/ConfirmDialog';
 
 const REMINDER_PREF_KEY = 'mizan_prayer_reminders_v1';
 const FIRED_KEY = 'mizan_fired_reminders_v1';
@@ -86,6 +87,7 @@ export default function App() {
   const [state, setState] = useState(() => loadState());
   const [activeView, setActiveView] = useState(readInitialView);
   const [modalOpen, setModalOpen] = useState(false);
+  const [carryConfirm, setCarryConfirm] = useState(0);
   const [editingTask, setEditingTask] = useState(null);
   const [focusTask, setFocusTask] = useState(null);
   const [remindersEnabled, setRemindersEnabled] = useState(() => {
@@ -573,7 +575,22 @@ export default function App() {
     });
   };
 
+  const getCarryCandidates = () => {
+    const today = getTodayKey();
+    return stateRef.current.tasks.filter((t) => !t.completed && !t.isDaily && isTaskForToday(t, today));
+  };
+
+  const requestCarryOver = () => {
+    const count = getCarryCandidates().length;
+    if (!count) {
+      showToast('Ko‘chiriladigan bajarilmagan vazifa yo‘q');
+      return;
+    }
+    setCarryConfirm(count);
+  };
+
   const handleCarryOverTasks = () => {
+    setCarryConfirm(0);
     const today = getTodayKey();
     const tomorrowKey = getTomorrowKey();
     const ids = stateRef.current.tasks
@@ -588,13 +605,6 @@ export default function App() {
     }));
     playSoftSuccess();
     showToast(`${ids.length} ta vazifa ertaga ko‘chirildi`);
-  };
-
-  const handleClearCompleted = () => {
-    const count = stateRef.current.tasks.filter((t) => t.completed && !t.isDaily).length;
-    if (!count || !window.confirm(`${count} ta bajarilgan vazifa o‘chirilsinmi?`)) return;
-    setState((prev) => ({ ...prev, tasks: prev.tasks.filter((t) => !(t.completed && !t.isDaily)) }));
-    showToast(`${count} ta vazifa tozalandi`);
   };
 
   /* ------------------------------ Namoz / suv / xarajat ------------------------------ */
@@ -703,25 +713,6 @@ export default function App() {
     showToast(on ? `“${meta.label}” yoqildi — menyuda paydo bo‘ldi` : `“${meta.label}” o‘chirildi`);
   };
 
-  const handleExportData = () => {
-    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `mizan-backup-${getTodayKey()}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
-
-  const handleImportData = (parsed) => {
-    if (!parsed || !Array.isArray(parsed.tasks)) {
-      alert('Fayl formati mos kelmadi.');
-      return;
-    }
-    setState(normalizeState(parsed));
-    showToast('Ma’lumotlar muvaffaqiyatli tiklandi!');
-  };
-
   const navigate = (id) => {
     setActiveView(id);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -766,7 +757,7 @@ export default function App() {
             onQuickAddTask={handleQuickAddTask}
             onStartFocus={(task) => setFocusTask(task)}
             onReorderTasks={handleReorderTasks}
-            onCarryOverTasks={handleCarryOverTasks}
+            onCarryOverTasks={requestCarryOver}
             isDark={isDark}
           />
         </div>
@@ -867,10 +858,6 @@ export default function App() {
         }}
         cloudUser={cloudUser}
         onOpenAuth={() => setAuthModalOpen(true)}
-        onExport={handleExportData}
-        onImport={handleImportData}
-        onClearCompleted={handleClearCompleted}
-        completedCount={state.tasks.filter((t) => t.completed && !t.isDaily).length}
         onReplayOnboarding={() => setState((prev) => ({ ...prev, onboarded: false }))}
       />
     );
@@ -971,6 +958,15 @@ export default function App() {
       />
 
       <Toast key={toast?.key} toast={toast} onClose={closeToast} />
+      <ConfirmDialog
+        open={carryConfirm > 0}
+        icon={<ArrowRightCircle className="h-6 w-6" />}
+        title="Ertaga ko‘chirilsinmi?"
+        message={`Bugungi ${carryConfirm} ta bajarilmagan vazifa ertangi kunga o‘tkaziladi.`}
+        confirmLabel="Ko‘chirish"
+        onConfirm={handleCarryOverTasks}
+        onCancel={() => setCarryConfirm(0)}
+      />
 
       {!state.onboarded && (
         <Onboarding

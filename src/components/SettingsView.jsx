@@ -1,3 +1,5 @@
+import { isCloudConfigured } from '../lib/supabase';
+import { pushConfigured } from '../utils/push';
 import { useState } from 'react';
 import {
   BellRing,
@@ -6,13 +8,10 @@ import {
   CloudUpload,
   Keyboard,
   PlayCircle,
-  Download,
   Monitor,
   Moon,
   Send,
   Sun,
-  Trash2,
-  Upload,
   UserCheck,
 } from 'lucide-react';
 import { MODULES } from '../data/defaults';
@@ -85,10 +84,6 @@ export default function SettingsView({
   onUpdateName,
   cloudUser,
   onOpenAuth,
-  onExport,
-  onImport,
-  onClearCompleted,
-  completedCount,
   onReplayOnboarding,
 }) {
   const [nameDraft, setNameDraft] = useState(userName);
@@ -96,20 +91,6 @@ export default function SettingsView({
   const extraViews = views.slice(4); // pastki panelga sig'magan bo'limlar (telefonda)
   const push = PUSH_TEXT[pushStatus] || PUSH_TEXT.off;
 
-  const handleFile = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      try {
-        onImport(JSON.parse(ev.target.result));
-      } catch {
-        alert('Noto‘g‘ri JSON fayl!');
-      }
-    };
-    reader.readAsText(file);
-    e.target.value = '';
-  };
 
   return (
     <div className="mx-auto max-w-3xl space-y-4">
@@ -207,6 +188,7 @@ export default function SettingsView({
             <Switch on={remindersEnabled} />
           </button>
 
+          {pushStatus !== 'unconfigured' && (
           <button
             onClick={onTogglePush}
             disabled={['unconfigured', 'unsupported', 'pending', 'ios-install'].includes(pushStatus) || !remindersEnabled}
@@ -221,6 +203,7 @@ export default function SettingsView({
             </span>
             <Switch on={pushStatus === 'on'} />
           </button>
+          )}
 
           <button
             onClick={() => onUpdateDigest({ enabled: !digest.enabled })}
@@ -276,7 +259,7 @@ export default function SettingsView({
         </div>
       </Card>
 
-      <Card title="Profil va bulut">
+      <Card title="Profil">
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -301,6 +284,7 @@ export default function SettingsView({
             Saqlash
           </button>
         </form>
+        {(isCloudConfigured || cloudUser) && (
         <button
           onClick={onOpenAuth}
           className="mt-2.5 flex w-full items-center gap-3 rounded-2xl border border-slate-200 dark:border-slate-800 px-3.5 py-3 text-left cursor-pointer hover:border-emerald-500/40"
@@ -329,6 +313,7 @@ export default function SettingsView({
           </span>
           <ChevronRight className="h-4 w-4 text-slate-400" />
         </button>
+        )}
       </Card>
 
       <Card title="Yordam">
@@ -365,30 +350,8 @@ export default function SettingsView({
         </p>
       </Card>
 
-      <Card title="Ma’lumotlar" subtitle="Barcha ma’lumotlar qurilmangizda saqlanadi.">
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            onClick={onExport}
-            className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-slate-100 dark:bg-slate-800 px-3 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
-          >
-            <Download className="h-4 w-4" /> Zaxira nusxa
-          </button>
-          <label className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-slate-100 dark:bg-slate-800 px-3 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer">
-            <Upload className="h-4 w-4" /> Tiklash
-            <input type="file" accept="application/json,.json" onChange={handleFile} className="hidden" />
-          </label>
-        </div>
-        <button
-          onClick={onClearCompleted}
-          disabled={completedCount === 0}
-          className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-2xl border border-rose-500/30 px-3 py-2.5 text-xs font-semibold text-rose-500 hover:bg-rose-500/10 disabled:opacity-40 cursor-pointer"
-        >
-          <Trash2 className="h-4 w-4" /> Bajarilgan vazifalarni tozalash ({completedCount})
-        </button>
-      </Card>
-
       <p className="pb-2 text-center text-[11px] text-slate-400">
-        Mizan · versiya {__APP_VERSION__}
+        Mizan · versiya {__APP_VERSION__} · server {pushConfigured ? '✓' : '✗'}
       </p>
     </div>
   );

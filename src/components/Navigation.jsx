@@ -1,3 +1,4 @@
+import { isCloudConfigured } from '../lib/supabase';
 import {
   BarChart3,
   Bell,
@@ -141,6 +142,7 @@ export function Sidebar({
       <div className="space-y-2 p-4">
         <InstallButton variant="sidebar" />
         <div className="flex items-center gap-2">
+          {(isCloudConfigured || cloudUser) ? (
           <button
             onClick={onOpenAuth}
             className={`flex flex-1 min-w-0 items-center gap-2 rounded-2xl border px-3 py-2 text-xs font-semibold transition cursor-pointer ${
@@ -153,6 +155,9 @@ export function Sidebar({
             {cloudUser ? <Cloud className="h-4 w-4 shrink-0" /> : <CloudUpload className="h-4 w-4 shrink-0 text-sky-500" />}
             <span className="truncate">{cloudUser ? cloudUser.email : 'Akkauntga kirish'}</span>
           </button>
+          ) : (
+            <div className="flex-1" />
+          )}
           <button
             onClick={() => onNavigate('settings')}
             className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition cursor-pointer ${
