@@ -1,28 +1,47 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Download, EllipsisVertical, Monitor, X } from 'lucide-react';
-import { useInstallPrompt } from '../hooks/useInstallPrompt';
-import IOSInstallGuide from './IOSInstallGuide';
+import { Check, Copy, Download, Share } from 'lucide-react';
+import { getIOSBrowser, getSafariMajor, useInstallPrompt } from '../hooks/useInstallPrompt';
 
 /**
- * "Yuklab olish" tugmasi.
- * - Chrome / Edge / Android: bitta bosish → tizim o'rnatish oynasi → ilova qurilmaga o'rnatiladi
- * - iPhone / iPad (Safari): 2 qadamli ko'rsatma (Apple avtomatik o'rnatishga ruxsat bermaydi)
- * - Ilova o'rnatilgach tugma umuman ko'rinmaydi
+ * "Yuklab olish" tugmasi — ko'rsatmalarsiz.
+ * - Chrome / Edge / Android / Samsung: bosilishi bilan tizimning o'rnatish oynasi ochiladi.
+ * - iPhone / iPad: Apple saytga o'zi o'rnatishga ruxsat bermaydi — faqat "Ulashish" tugmasiga
+ *   ishora qiluvchi kichik belgi chiqadi (6 soniyada yo'qoladi).
+ * - O'rnatilgach tugma ko'rinmaydi.
  */
 export default function InstallButton({ variant = 'compact' }) {
   const { installed, canPrompt, platform, promptInstall } = useInstallPrompt();
-  const [helpOpen, setHelpOpen] = useState(false);
+  const [hint, setHint] = useState(null); // null | 'ios' | 'inapp' | 'menu'
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!hint) return undefined;
+    const t = setTimeout(() => setHint(null), hint === 'inapp' ? 9000 : 6000);
+    return () => clearTimeout(t);
+  }, [hint]);
 
   if (installed) return null;
 
   const handleClick = async () => {
-    // iPhone/iPad: Apple bir bosishda o'rnatishga ruxsat bermaydi — doim ko'rsatma
-    if (canPrompt && platform !== 'ios') {
+    if (platform === 'ios') {
+      setHint(['inapp', 'firefox'].includes(getIOSBrowser()) ? 'inapp' : 'ios');
+      return;
+    }
+    if (canPrompt) {
       const outcome = await promptInstall();
       if (outcome !== 'unavailable') return;
     }
-    setHelpOpen(true);
+    setHint('menu');
+  };
+
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href.split('#')[0]);
+      setCopied(true);
+    } catch {
+      // ignore
+    }
   };
 
   const styles = {
@@ -33,6 +52,13 @@ export default function InstallButton({ variant = 'compact' }) {
     card:
       'inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-4 py-2.5 text-sm font-bold text-slate-950 shadow-lg shadow-emerald-500/20 hover:bg-emerald-400',
   };
+
+  const iosChrome = ['chrome', 'edge'].includes(getIOSBrowser());
+  const where = hint === 'ios' && iosChrome ? 'top' : 'bottom';
+  const iosText =
+    !iosChrome && getSafariMajor() >= 26
+      ? '••• → Ulashish → “Bosh ekranga qo‘shish”'
+      : 'Ulashish → “Bosh ekranga qo‘shish”';
 
   return (
     <>
@@ -45,71 +71,45 @@ export default function InstallButton({ variant = 'compact' }) {
         {variant === 'compact' ? 'Yuklab olish' : 'Ilovani yuklab olish'}
       </button>
 
-      {helpOpen &&
+      {hint &&
         createPortal(
-        <div
-          className={`fixed inset-0 z-[60] flex justify-center bg-slate-950/70 backdrop-blur-sm ${platform === 'ios' ? 'items-center p-4 pb-28' : 'items-end sm:items-center p-0 sm:p-4'}`}
-          onClick={() => setHelpOpen(false)}
-        >
           <div
-            className={`w-full sm:max-w-md ${platform === 'ios' ? 'rounded-3xl max-h-[80dvh] overflow-y-auto' : 'rounded-t-3xl sm:rounded-3xl'} border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 shadow-2xl pb-[max(1.25rem,env(safe-area-inset-bottom))]`}
-            onClick={(e) => e.stopPropagation()}
+            className={`fixed inset-x-0 z-[80] flex justify-center px-4 ${
+              where === 'top'
+                ? 'top-[calc(0.75rem+env(safe-area-inset-top))]'
+                : 'bottom-[calc(1rem+env(safe-area-inset-bottom))]'
+            }`}
+            onClick={() => setHint(null)}
           >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  Mizan’ni o‘rnatish
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {platform === 'ios' ? 'Apple’da o‘rnatish qo‘lda — bir necha soniya' : 'Ikki qadam — va ilova bosh ekraningizda'}
-                </p>
+            <div className={`flex flex-col items-center ${where === 'top' ? 'flex-col-reverse' : ''}`}>
+              <div className="flex items-center gap-2 rounded-2xl bg-emerald-500 px-4 py-2.5 text-sm font-bold text-slate-950 shadow-2xl shadow-emerald-500/40">
+                {hint === 'ios' && (
+                  <>
+                    <Share className="h-4 w-4 shrink-0" /> {iosText}
+                  </>
+                )}
+                {hint === 'menu' && <>Brauzer menyusi → “Ilovani o‘rnatish”</>}
+                {hint === 'inapp' && (
+                  <>
+                    Safari’da oching
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        copyLink();
+                      }}
+                      className="ml-1 inline-flex items-center gap-1 rounded-lg bg-slate-950/15 px-2 py-1 text-xs cursor-pointer"
+                    >
+                      {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                      {copied ? 'Nusxalandi' : 'Havola'}
+                    </button>
+                  </>
+                )}
               </div>
-              <button
-                onClick={() => setHelpOpen(false)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                aria-label="Yopish"
-              >
-                <X className="h-4 w-4" />
-              </button>
+              {hint === 'ios' && (
+                <span className={`ios-pointer text-3xl ${where === 'top' ? 'rotate-180' : ''}`}>👇</span>
+              )}
             </div>
-
-            {platform === 'ios' ? (
-              <IOSInstallGuide />
-            ) : (
-              <ol className="mt-4 space-y-3 text-sm text-slate-700 dark:text-slate-200">
-                <li className="flex items-center gap-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 p-3">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-500/15 text-sky-500">
-                    <Monitor className="h-5 w-5" />
-                  </span>
-                  <span>
-                    <b>Kompyuter (Chrome / Edge):</b> manzil satrining o‘ng tomonidagi “O‘rnatish”
-                    belgisini bosing
-                  </span>
-                </li>
-                <li className="flex items-center gap-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 p-3">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-500">
-                    <EllipsisVertical className="h-5 w-5" />
-                  </span>
-                  <span>
-                    <b>Android:</b> brauzer menyusi (⋮) → <b>“Ilovani o‘rnatish”</b>
-                  </span>
-                </li>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Firefox kompyuter versiyasi ilova o‘rnatishni qo‘llamaydi — Chrome yoki Edge’dan
-                  foydalaning.
-                </p>
-              </ol>
-            )}
-
-            <button
-              onClick={() => setHelpOpen(false)}
-              className="mt-5 w-full rounded-2xl bg-slate-900 dark:bg-slate-800 px-4 py-2.5 text-sm font-semibold text-white cursor-pointer"
-            >
-              Tushunarli
-            </button>
-          </div>
-        </div>
-      ,
+          </div>,
           document.body
         )}
     </>

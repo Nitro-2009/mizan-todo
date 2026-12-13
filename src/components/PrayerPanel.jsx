@@ -4,15 +4,12 @@ import {
   BellOff,
   CheckCircle2,
   Circle,
-  MapPin,
   MoonStar,
   Pencil,
-  RefreshCw,
   Save,
   Volume2,
   X,
 } from 'lucide-react';
-import { UZ_CITIES } from '../utils/prayerApi';
 import { getNextPrayer } from '../utils/storage';
 
 const PRE_REMINDER_OPTIONS = [
@@ -24,10 +21,6 @@ const PRE_REMINDER_OPTIONS = [
 
 export default function PrayerPanel({
   prayers,
-  city,
-  onChangeCity,
-  onSyncCityTimes,
-  syncingCity,
   syncError,
   preReminderMinutes,
   onChangePreReminder,
@@ -106,32 +99,8 @@ export default function PrayerPanel({
         </div>
       </div>
 
-      {/* City Auto-Sync & Pre-Reminder Row */}
-      <div className="mt-3.5 grid grid-cols-1 sm:grid-cols-2 gap-2">
-        <div className="flex items-center gap-1.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/50 px-2.5 py-1.5">
-          <MapPin className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
-          <select
-            value={city}
-            onChange={(e) => onChangeCity(e.target.value)}
-            className="flex-1 min-w-0 bg-transparent text-xs font-semibold text-slate-700 dark:text-slate-200 outline-none cursor-pointer"
-            title="Shaharni tanlang"
-          >
-            {UZ_CITIES.map((c) => (
-              <option key={c.id} value={c.id} className="bg-white dark:bg-slate-900">
-                {c.label}
-              </option>
-            ))}
-          </select>
-          <button
-            onClick={() => onSyncCityTimes(city)}
-            disabled={syncingCity}
-            title="Vaqtlarni hozir yangilash"
-            className="rounded-lg p-1 text-slate-400 hover:text-emerald-500 disabled:opacity-50 cursor-pointer"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${syncingCity ? 'animate-spin text-emerald-500' : ''}`} />
-          </button>
-        </div>
-
+      {/* Namozdan oldin eslatish */}
+      <div className="mt-3.5">
         <div className="flex items-center gap-1.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/50 px-2.5 py-1.5">
           <Bell className="h-3.5 w-3.5 shrink-0 text-amber-500" />
           <select

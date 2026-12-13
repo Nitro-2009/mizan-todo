@@ -79,6 +79,7 @@ export default function SettingsView({
   remindersEnabled,
   onToggleNotifications,
   onTestNotification,
+  onTestClosed,
   pushStatus,
   digest,
   onUpdateDigest,
@@ -216,6 +217,14 @@ export default function SettingsView({
           >
             <Send className="h-3.5 w-3.5" /> Sinov bildirishnomasi yuborish
           </button>
+          {notifOn && pushStatus === 'on' && (
+            <button
+              onClick={onTestClosed}
+              className="flex w-full items-center justify-center gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/5 px-4 py-2.5 text-xs font-semibold text-emerald-600 dark:text-emerald-300 hover:bg-emerald-500/10 cursor-pointer"
+            >
+              <Send className="h-3.5 w-3.5" /> Yopiq holatda sinash (1 daqiqa)
+            </button>
+          )}
         </div>
       </Card>
 

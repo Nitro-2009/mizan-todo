@@ -106,7 +106,8 @@ export default function App() {
   const [alerts, setAlerts] = useState([]);
   const [toast, setToast] = useState(null);
   const [prayersCelebrate, setPrayersCelebrate] = useState(false);
-  const [syncingCity, setSyncingCity] = useState(false);
+  const closeCelebrate = useCallback(() => setPrayersCelebrate(false), []);
+  const [, setSyncingCity] = useState(false);
   const [syncError, setSyncError] = useState('');
   const [cloudUser, setCloudUser] = useState(null);
   const [syncStatus, setSyncStatus] = useState('idle');
@@ -719,6 +720,28 @@ export default function App() {
     await handleEnableNotifications();
   };
 
+  /** Server orqali 1 daqiqadan keyin keladigan sinov — ilovani yopib tekshirish uchun */
+  const handleTestClosed = () => {
+    const at = Date.now() + 70 * 1000;
+    setState((prev) => ({
+      ...prev,
+      snoozes: [
+        ...(prev.snoozes || []),
+        {
+          id: `test-closed:${at}`,
+          at,
+          kind: 'test',
+          refId: 'test-closed',
+          title: '🔔 Mizan: yopiq holat sinovi',
+          body: 'Ajoyib! Ilova yopiq bo‘lsa ham bildirishnomalar keladi.',
+          url: './',
+          tag: 'mizan-test-closed',
+        },
+      ],
+    }));
+    showToast('1 daqiqadan so‘ng keladi. 5 soniya kuting va ilovani to‘liq yoping.');
+  };
+
   const handleTestNotification = async () => {
     if (getPermission() === 'default') await handleEnableNotifications();
     const r = {
@@ -810,10 +833,6 @@ export default function App() {
       <div className="mx-auto max-w-2xl">
         <PrayerPanel
           prayers={state.prayers}
-          city={state.city}
-          onChangeCity={(city) => syncPrayerTimes(city)}
-          onSyncCityTimes={(city) => syncPrayerTimes(city)}
-          syncingCity={syncingCity}
           syncError={syncError}
           preReminderMinutes={state.preReminderMinutes}
           onChangePreReminder={(mins) => setState((prev) => ({ ...prev, preReminderMinutes: mins }))}
@@ -909,6 +928,7 @@ export default function App() {
         remindersEnabled={remindersEnabled}
         onToggleNotifications={handleToggleNotifications}
         onTestNotification={handleTestNotification}
+        onTestClosed={handleTestClosed}
         pushStatus={pushStatus}
         digest={state.digest}
         onUpdateDigest={(patch) => setState((prev) => ({ ...prev, digest: { ...prev.digest, ...patch } }))}
@@ -1011,7 +1031,7 @@ export default function App() {
 
 
       <Toast key={toast?.key} toast={toast} onClose={closeToast} />
-      {prayersCelebrate && <PrayersComplete userName={state.userName} onClose={() => setPrayersCelebrate(false)} />}
+      {prayersCelebrate && <PrayersComplete onClose={closeCelebrate} />}
       <ConfirmDialog
         open={carryConfirm > 0}
         icon={<ArrowRightCircle className="h-6 w-6" />}

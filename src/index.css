@@ -143,3 +143,25 @@
 @media (prefers-reduced-motion: reduce) {
   .prayer-star { animation: none; opacity: 0.5; }
 }
+
+/* Namozlar tugaganda — animatsiya */
+@keyframes prayers-done-fade {
+  0% { opacity: 0; }
+  10%, 85% { opacity: 1; }
+  100% { opacity: 0; }
+}
+.prayers-done-fade { animation: prayers-done-fade 3.5s ease both; }
+@keyframes prayers-ring {
+  from { transform: scale(0.4); opacity: 0.9; }
+  to { transform: scale(2.6); opacity: 0; }
+}
+.prayers-ring { animation: prayers-ring 1.6s ease-out 2 both; }
+@keyframes prayers-burst {
+  0% { transform: translate(0, 0) scale(0.2); opacity: 0; }
+  25% { opacity: 1; }
+  100% { transform: translate(var(--x), var(--y)) scale(1) rotate(180deg); opacity: 0; }
+}
+.prayers-burst { animation: prayers-burst 1.8s cubic-bezier(0.15, 0.8, 0.3, 1) both; }
+@media (prefers-reduced-motion: reduce) {
+  .prayers-ring, .prayers-burst { animation: none; opacity: 0; }
+}
