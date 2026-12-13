@@ -25,6 +25,7 @@ import {
   pushSupported,
   syncPushReminders,
 } from './utils/push';
+import { primeFocusMusic } from './utils/focusMusic';
 import { playPrayerChime, playSoftSuccess, playTaskChime, playWaterDrop } from './utils/sound';
 import { BottomNav, MobileHeader, Sidebar, VIEW_META, getEnabledViews } from './components/Navigation';
 import GreetingCard from './components/GreetingCard';
@@ -79,6 +80,11 @@ function useSystemDark() {
     return () => mq.removeEventListener?.('change', fn);
   }, []);
   return dark;
+}
+
+function adjustCardBalance(cards, cardId, delta) {
+  if (!cardId) return cards;
+  return cards.map((c) => (c.id === cardId && c.balance != null ? { ...c, balance: c.balance + delta } : c));
 }
 
 export default function App() {
@@ -715,6 +721,11 @@ export default function App() {
     showToast(on ? `“${meta.label}” yoqildi — menyuda paydo bo‘ldi` : `“${meta.label}” o‘chirildi`);
   };
 
+  const startFocus = (task) => {
+    primeFocusMusic(); // iPhone: ovoz faqat bosish paytida ochiladi
+    setFocusTask(task);
+  };
+
   const navigate = (id) => {
     setActiveView(id);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -757,7 +768,7 @@ export default function App() {
             }}
             onAddTask={openNewTask}
             onQuickAddTask={handleQuickAddTask}
-            onStartFocus={(task) => setFocusTask(task)}
+            onStartFocus={startFocus}
             onReorderTasks={handleReorderTasks}
             onCarryOverTasks={requestCarryOver}
             isDark={isDark}
@@ -801,7 +812,7 @@ export default function App() {
         prayers={state.modules.prayers ? state.prayers : []}
         onToggleTask={handleToggleTask}
         onTogglePrayer={handleTogglePrayer}
-        onStartFocus={(task) => setFocusTask(task)}
+        onStartFocus={startFocus}
       />
     );
   } else if (view === 'water') {
@@ -816,11 +827,51 @@ export default function App() {
     content = (
       <ExpensesView
         expenses={state.expenses}
+        cards={state.cards}
+        budget={state.expenseBudget}
+        userName={state.userName}
         onAdd={(item) => {
-          setState((prev) => ({ ...prev, expenses: [item, ...prev.expenses] }));
+          // Kartadan to'langan bo'lsa — balansdan ayiramiz (balans kiritilgan bo'lsa)
+          setState((prev) => ({
+            ...prev,
+            expenses: [item, ...prev.expenses],
+            cards: adjustCardBalance(prev.cards, item.cardId, -item.amount),
+          }));
           playSoftSuccess();
         }}
-        onDelete={(id) => setState((prev) => ({ ...prev, expenses: prev.expenses.filter((e) => e.id !== id) }))}
+        onDelete={(id) =>
+          setState((prev) => {
+            const item = prev.expenses.find((e) => e.id === id);
+            return {
+              ...prev,
+              expenses: prev.expenses.filter((e) => e.id !== id),
+              cards: item ? adjustCardBalance(prev.cards, item.cardId, item.amount) : prev.cards,
+            };
+          })
+        }
+        onSaveCard={(card) => {
+          setState((prev) => {
+            const exists = prev.cards.some((c) => c.id === card.id);
+            return {
+              ...prev,
+              cards: exists ? prev.cards.map((c) => (c.id === card.id ? card : c)) : [...prev.cards, card],
+            };
+          });
+          playSoftSuccess();
+          showToast('Karta saqlandi 💳');
+        }}
+        onDeleteCard={(id) => {
+          setState((prev) => ({
+            ...prev,
+            cards: prev.cards.filter((c) => c.id !== id),
+            expenses: prev.expenses.map((e) => (e.cardId === id ? { ...e, cardId: null } : e)),
+          }));
+          showToast('Karta o‘chirildi');
+        }}
+        onSetBudget={(expenseBudget) => {
+          setState((prev) => ({ ...prev, expenseBudget }));
+          showToast(expenseBudget ? 'Oylik byudjet belgilandi 🎯' : 'Byudjet olib tashlandi');
+        }}
       />
     );
   } else if (view === 'stats') {
@@ -910,7 +961,7 @@ export default function App() {
             onSnooze={handleSnooze}
             onFocus={(a) => {
               const task = state.tasks.find((t) => t.id === a.refId);
-              if (task) setFocusTask(task);
+              if (task) startFocus(task);
               setAlerts((prev) => prev.filter((x) => x.id !== a.id));
             }}
           />

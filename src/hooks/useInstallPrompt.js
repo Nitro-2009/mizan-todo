@@ -24,6 +24,27 @@ if (typeof window !== 'undefined') {
   });
 }
 
+/**
+ * iPhone/iPad'da qaysi brauzerdaligini aniqlash — "Bosh ekranga qo'shish" yo'li har birida boshqacha.
+ * safari | chrome | edge | firefox | inapp (Instagram, Facebook, Telegram va h.k.)
+ */
+export function getIOSBrowser() {
+  if (typeof navigator === 'undefined') return 'safari';
+  const ua = navigator.userAgent;
+  if (/FBAN|FBAV|Instagram|Line\/|Telegram|TikTok|musical_ly|Twitter|LinkedInApp|Snapchat|GSA\//i.test(ua)) return 'inapp';
+  if (/CriOS/i.test(ua)) return 'chrome';
+  if (/EdgiOS/i.test(ua)) return 'edge';
+  if (/FxiOS/i.test(ua)) return 'firefox';
+  if (!/Safari/i.test(ua)) return 'inapp'; // WKWebView (ilova ichidagi brauzer)
+  return 'safari';
+}
+
+/** Safari 26+ (iOS 26) — "Ulashish" tugmasi "•••" menyusi ichida */
+export function getSafariMajor() {
+  const m = typeof navigator !== 'undefined' && navigator.userAgent.match(/Version\/(\d+)/);
+  return m ? Number(m[1]) : 0;
+}
+
 function readInstalledFlag() {
   try {
     return localStorage.getItem(INSTALLED_KEY) === 'true';

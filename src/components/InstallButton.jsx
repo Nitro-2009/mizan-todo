@@ -1,6 +1,8 @@
 import { useState } from 'react';
-import { Download, EllipsisVertical, Monitor, Share, SquarePlus, X } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Download, EllipsisVertical, Monitor, X } from 'lucide-react';
 import { useInstallPrompt } from '../hooks/useInstallPrompt';
+import IOSInstallGuide from './IOSInstallGuide';
 
 /**
  * "Yuklab olish" tugmasi.
@@ -15,7 +17,8 @@ export default function InstallButton({ variant = 'compact' }) {
   if (installed) return null;
 
   const handleClick = async () => {
-    if (canPrompt) {
+    // iPhone/iPad: Apple bir bosishda o'rnatishga ruxsat bermaydi — doim ko'rsatma
+    if (canPrompt && platform !== 'ios') {
       const outcome = await promptInstall();
       if (outcome !== 'unavailable') return;
     }
@@ -42,13 +45,14 @@ export default function InstallButton({ variant = 'compact' }) {
         {variant === 'compact' ? 'Yuklab olish' : 'Ilovani yuklab olish'}
       </button>
 
-      {helpOpen && (
+      {helpOpen &&
+        createPortal(
         <div
-          className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-slate-950/70 p-0 sm:p-4 backdrop-blur-sm"
+          className={`fixed inset-0 z-[60] flex justify-center bg-slate-950/70 backdrop-blur-sm ${platform === 'ios' ? 'items-center p-4 pb-28' : 'items-end sm:items-center p-0 sm:p-4'}`}
           onClick={() => setHelpOpen(false)}
         >
           <div
-            className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 shadow-2xl pb-[max(1.25rem,env(safe-area-inset-bottom))]"
+            className={`w-full sm:max-w-md ${platform === 'ios' ? 'rounded-3xl max-h-[80dvh] overflow-y-auto' : 'rounded-t-3xl sm:rounded-3xl'} border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 shadow-2xl pb-[max(1.25rem,env(safe-area-inset-bottom))]`}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">
@@ -57,7 +61,7 @@ export default function InstallButton({ variant = 'compact' }) {
                   Mizan’ni o‘rnatish
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Ikki qadam — va ilova bosh ekraningizda
+                  {platform === 'ios' ? 'Apple’da o‘rnatish qo‘lda — bir necha soniya' : 'Ikki qadam — va ilova bosh ekraningizda'}
                 </p>
               </div>
               <button
@@ -70,27 +74,7 @@ export default function InstallButton({ variant = 'compact' }) {
             </div>
 
             {platform === 'ios' ? (
-              <ol className="mt-4 space-y-3 text-sm text-slate-700 dark:text-slate-200">
-                <li className="flex items-center gap-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 p-3">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-500/15 text-sky-500">
-                    <Share className="h-5 w-5" />
-                  </span>
-                  <span>
-                    Safari pastidagi <b>“Ulashish”</b> tugmasini bosing
-                  </span>
-                </li>
-                <li className="flex items-center gap-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 p-3">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-500">
-                    <SquarePlus className="h-5 w-5" />
-                  </span>
-                  <span>
-                    <b>“Bosh ekranga qo‘shish”</b> (Add to Home Screen) → <b>Qo‘shish</b>
-                  </span>
-                </li>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  iPhone’da fon bildirishnomalari faqat ilova bosh ekrandan ochilganda ishlaydi.
-                </p>
-              </ol>
+              <IOSInstallGuide />
             ) : (
               <ol className="mt-4 space-y-3 text-sm text-slate-700 dark:text-slate-200">
                 <li className="flex items-center gap-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 p-3">
@@ -125,7 +109,9 @@ export default function InstallButton({ variant = 'compact' }) {
             </button>
           </div>
         </div>
-      )}
+      ,
+          document.body
+        )}
     </>
   );
 }
