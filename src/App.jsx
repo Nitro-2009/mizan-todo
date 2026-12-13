@@ -420,8 +420,11 @@ export default function App() {
           const open = new URL(msg.url).searchParams.get('open');
           if (open && VIEW_META[open]) setActiveView(open);
         }
-      } else if (msg.type === 'PUSH_REMINDER' && msg.reminder?.id) {
-        fireReminder(msg.reminder, { fromPush: true });
+      } else if (msg.type === 'PUSH_REMINDER') {
+        // Faqat ilova haqiqatan ekranda bo'lsa "ko'rsatdim" deymiz — aks holda tizim bildirishnomasi chiqadi
+        const onScreen = document.visibilityState === 'visible' && document.hasFocus();
+        if (onScreen && msg.reminder?.id) fireReminder(msg.reminder, { fromPush: true });
+        event.ports?.[0]?.postMessage({ shown: Boolean(onScreen && msg.reminder?.id) });
       }
     };
     navigator.serviceWorker.addEventListener('message', onMessage);

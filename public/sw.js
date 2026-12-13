@@ -3,7 +3,7 @@
  * - Fon bildirishnomalari (Web Push) — ilova yopiq bo'lsa ham
  * - Bildirishnomadagi "Bajarildi" tugmasi
  */
-const VERSION = 'v6';
+const VERSION = 'v7';
 const SHELL_CACHE = `mizan-shell-${VERSION}`;
 const RUNTIME_CACHE = `mizan-runtime-${VERSION}`;
 const SCOPE = self.registration.scope; // masalan: https://site.github.io/mizan-todo/
@@ -109,6 +109,53 @@ async function getWindowClients() {
   return self.clients.matchAll({ type: 'window', includeUncontrolled: true });
 }
 
+// Sahifadan "ko'rsatdim" javobini kutish (1.5 s). Javob bo'lmasa — false.
+function askClientsToShow(clients, data) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (v) => {
+      if (!done) {
+        done = true;
+        resolve(v);
+      }
+    };
+    setTimeout(() => finish(false), 1500);
+    for (const c of clients) {
+      try {
+        const ch = new MessageChannel();
+        ch.port1.onmessage = (e) => finish(Boolean(e.data && e.data.shown));
+        c.postMessage({ type: 'PUSH_REMINDER', reminder: data }, [ch.port2]);
+      } catch {
+        /* ignore */
+      }
+    }
+  });
+}
+
+async function showSystemNotification(data) {
+  const title = data.title || 'Mizan';
+  const base = {
+    body: data.body || '',
+    icon: scoped('./icons/icon-192.png'),
+    tag: data.tag || data.id || 'mizan',
+    data: { url: data.url || './', kind: data.kind, refId: data.refId, id: data.id },
+  };
+  try {
+    await self.registration.showNotification(title, {
+      ...base,
+      badge: scoped('./icons/badge-96.png'),
+      renotify: true,
+      requireInteraction: data.kind === 'task' || data.kind === 'prayer',
+      vibrate: [200, 100, 200],
+      timestamp: data.at || Date.now(),
+      actions: actionsFor(data.kind),
+    });
+  } catch {
+    // Ba'zi platformalar (iOS) qo'shimcha parametrlarni qabul qilmaydi — oddiy ko'rinishda
+    await self.registration.showNotification(title, base);
+  }
+}
+
 self.addEventListener('push', (event) => {
   let data = {};
   try {
@@ -119,25 +166,12 @@ self.addEventListener('push', (event) => {
 
   event.waitUntil(
     (async () => {
+      // Ilova haqiqatan ko'z oldida bo'lsa — ilova ichida ko'rsatiladi (Telegram kabi).
+      // Muzlatilgan/yopilgan sahifa javob bermaydi → tizim bildirishnomasi chiqadi.
       const clients = await getWindowClients();
-      const focused = clients.find((c) => c.focused && c.visibilityState === 'visible');
-      // Ilova hozir ochiq va ko'z oldida bo'lsa — ilova ichida ko'rsatiladi (Telegram kabi)
-      if (focused) {
-        focused.postMessage({ type: 'PUSH_REMINDER', reminder: data });
-        return;
-      }
-      await self.registration.showNotification(data.title || 'Mizan', {
-        body: data.body || '',
-        icon: scoped('./icons/icon-192.png'),
-        badge: scoped('./icons/badge-96.png'),
-        tag: data.tag || data.id || 'mizan',
-        renotify: true,
-        requireInteraction: data.kind === 'task' || data.kind === 'prayer',
-        vibrate: [200, 100, 200],
-        timestamp: data.at || Date.now(),
-        actions: actionsFor(data.kind),
-        data: { url: data.url || './', kind: data.kind, refId: data.refId, id: data.id },
-      });
+      const visible = clients.filter((c) => c.visibilityState === 'visible');
+      if (visible.length && (await askClientsToShow(visible, data))) return;
+      await showSystemNotification(data);
     })()
   );
 });
