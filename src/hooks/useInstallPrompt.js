@@ -39,6 +39,27 @@ export function getIOSBrowser() {
   return 'safari';
 }
 
+/**
+ * Android'da brauzer: 'chrome' (bir bosishda o'rnatadi) | 'other' (Mi, Yandex, Opera, Telegram ichidagi va h.k.)
+ * Android bo'lmasa — null.
+ */
+export function getAndroidBrowser() {
+  if (typeof navigator === 'undefined') return null;
+  const ua = navigator.userAgent;
+  if (!/Android/i.test(ua)) return null;
+  const notChrome =
+    /; wv\)|YaBrowser|YaSearch|MiuiBrowser|XiaoMi|OPR\/|OPT\/|Opera|SamsungBrowser|EdgA|UCBrowser|HuaweiBrowser|HeyTapBrowser|VivoBrowser|DuckDuckGo|Firefox|FBAN|FBAV|Instagram|Telegram|GSA\//i;
+  return /Chrome\/\d+/i.test(ua) && !notChrome.test(ua) ? 'chrome' : 'other';
+}
+
+/** Sahifani Android'dagi Chrome'da ochish (u yerda o'rnatish bir bosishda) */
+export function openInChrome() {
+  const u = new URL(window.location.href);
+  u.hash = '';
+  u.searchParams.set('install', '1');
+  window.location.href = `intent://${u.host}${u.pathname}${u.search}#Intent;scheme=https;package=com.android.chrome;end`;
+}
+
 /** Safari 26+ (iOS 26) — "Ulashish" tugmasi "•••" menyusi ichida */
 export function getSafariMajor() {
   const m = typeof navigator !== 'undefined' && navigator.userAgent.match(/Version\/(\d+)/);
