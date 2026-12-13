@@ -10,7 +10,6 @@ import {
   getTomorrowKey,
   isTaskForToday,
   loadState,
-  normalizeState,
   saveState,
 } from './utils/storage';
 import { buildReminders } from './utils/reminders';
@@ -35,7 +34,6 @@ import TaskModal from './components/TaskModal';
 import FocusTimer from './components/FocusTimer';
 import StatsView from './components/StatsView';
 import TimelineView from './components/TimelineView';
-import AuthModal from './components/AuthModal';
 import ReminderAlerts from './components/ReminderAlerts';
 import Toast from './components/Toast';
 import NotificationPrompt from './components/NotificationPrompt';
@@ -103,7 +101,6 @@ export default function App() {
   const [toast, setToast] = useState(null);
   const [syncingCity, setSyncingCity] = useState(false);
   const [syncError, setSyncError] = useState('');
-  const [authModalOpen, setAuthModalOpen] = useState(false);
   const [cloudUser, setCloudUser] = useState(null);
   const [syncStatus, setSyncStatus] = useState('idle');
   const [tick, setTick] = useState(0); // har daqiqada eslatmalar ro'yxatini yangilash uchun
@@ -218,7 +215,13 @@ export default function App() {
       }
     };
 
-    supabase.auth.getSession().then(({ data }) => loadUserCloud(data?.session?.user || null));
+    // Akkaunt so'ralmaydi: avtomatik (anonim) kirish — ma'lumotlar jimgina bulutda saqlanadi
+    supabase.auth.getSession().then(async ({ data }) => {
+      const user = data?.session?.user;
+      if (user) return loadUserCloud(user);
+      const { error } = await supabase.auth.signInAnonymously().catch((e) => ({ error: e }));
+      if (error) loadUserCloud(null); // anonim kirish o'chiq bo'lsa — faqat qurilmada
+    });
     const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_IN' || event === 'SIGNED_OUT') loadUserCloud(session?.user || null);
     });
@@ -643,51 +646,50 @@ export default function App() {
 
   /* ------------------------------ Sozlamalar ------------------------------ */
 
+  /** Bitta tugma: ruxsat so'rash + ilova ichidagi eslatmalar + fon (push) bildirishnomalari */
   async function handleEnableNotifications() {
     const result = await requestNotificationPermission();
     setPermission(result);
     if (result === 'granted') {
       setRemindersEnabled(true);
-      showToast('Bildirishnomalar yoqildi 🔔');
-      try {
-        const sub = await enablePush();
-        if (sub) setPushStatus('on');
-      } catch {
-        setPushStatus('error');
+      playSoftSuccess();
+      let background = false;
+      if (pushSupported() && !(isIOS() && !isStandalone())) {
+        setPushStatus('pending');
+        try {
+          const sub = await enablePush();
+          background = Boolean(sub);
+          setPushStatus(sub ? 'on' : 'error');
+        } catch {
+          setPushStatus('error');
+        }
       }
-    } else if (result === 'denied') {
-      showToast('Ruxsat berilmadi — brauzer sozlamalaridan yoqishingiz mumkin');
+      showToast(
+        background
+          ? 'Bildirishnomalar yoqildi 🔔 Ilova yopiq bo‘lsa ham keladi'
+          : 'Bildirishnomalar yoqildi 🔔 Ilova ochiq bo‘lganda keladi'
+      );
+      return true;
     }
+    if (result === 'denied') {
+      showToast('Brauzer bildirishnomalarni bloklagan: manzil satridagi qulf belgisi → Bildirishnomalar → Ruxsat berish');
+    } else if (result === 'unsupported') {
+      showToast('Bu brauzer bildirishnomalarni qo‘llamaydi');
+    } else {
+      showToast('Brauzer so‘rovida “Ruxsat berish” ni bosing (manzil satridagi 🔔 belgisi)');
+    }
+    return false;
   }
 
-  const handleToggleReminders = async () => {
-    const next = !remindersEnabled;
-    setRemindersEnabled(next);
-    if (next) {
-      playSoftSuccess();
-      if (getPermission() === 'default') await handleEnableNotifications();
-    }
-  };
-
-  const handleTogglePush = async () => {
-    if (pushStatus === 'on') {
-      await disablePush();
+  const handleToggleNotifications = async () => {
+    if (remindersEnabled && permission === 'granted') {
+      setRemindersEnabled(false);
+      await disablePush().catch(() => {});
       setPushStatus('off');
-      showToast('Fon bildirishnomalari o‘chirildi');
+      showToast('Bildirishnomalar o‘chirildi');
       return;
     }
-    if (getPermission() !== 'granted') {
-      await handleEnableNotifications();
-      return;
-    }
-    setPushStatus('pending');
-    try {
-      const sub = await enablePush();
-      setPushStatus(sub ? 'on' : 'error');
-      if (sub) showToast('Endi ilova yopiq bo‘lsa ham eslatmalar keladi 🔔');
-    } catch {
-      setPushStatus('error');
-    }
+    await handleEnableNotifications();
   };
 
   const handleTestNotification = async () => {
@@ -787,7 +789,7 @@ export default function App() {
           onTogglePrayer={handleTogglePrayer}
           onUpdatePrayer={handleUpdatePrayer}
           remindersEnabled={remindersOn}
-          onToggleReminders={handleToggleReminders}
+          onToggleReminders={handleToggleNotifications}
           onTestReminder={handleTestNotification}
         />
       </div>
@@ -842,11 +844,9 @@ export default function App() {
         onToggleModule={handleToggleModule}
         permission={permission}
         remindersEnabled={remindersEnabled}
-        onToggleReminders={handleToggleReminders}
-        onEnableNotifications={handleEnableNotifications}
+        onToggleNotifications={handleToggleNotifications}
         onTestNotification={handleTestNotification}
         pushStatus={pushStatus}
-        onTogglePush={handleTogglePush}
         digest={state.digest}
         onUpdateDigest={(patch) => setState((prev) => ({ ...prev, digest: { ...prev.digest, ...patch } }))}
         theme={state.theme}
@@ -857,7 +857,7 @@ export default function App() {
           showToast('Saqlandi');
         }}
         cloudUser={cloudUser}
-        onOpenAuth={() => setAuthModalOpen(true)}
+        syncStatus={syncStatus}
         onReplayOnboarding={() => setState((prev) => ({ ...prev, onboarded: false }))}
       />
     );
@@ -877,8 +877,6 @@ export default function App() {
         badges={badges}
         isDark={isDark}
         onToggleTheme={() => setState((prev) => ({ ...prev, theme: isDark ? 'light' : 'dark' }))}
-        cloudUser={cloudUser}
-        onOpenAuth={() => setAuthModalOpen(true)}
         remindersOn={remindersOn}
         open={sidebarOpen}
         onToggle={toggleSidebar}
@@ -949,13 +947,6 @@ export default function App() {
         onLogMinutes={handleLogMinutes}
       />
 
-      <AuthModal
-        isOpen={authModalOpen}
-        onClose={() => setAuthModalOpen(false)}
-        user={cloudUser}
-        syncStatus={syncStatus}
-        onAuthSuccess={() => showToast('Akkauntga muvaffaqiyatli kirdingiz!')}
-      />
 
       <Toast key={toast?.key} toast={toast} onClose={closeToast} />
       <ConfirmDialog

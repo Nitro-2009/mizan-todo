@@ -1,11 +1,8 @@
-import { isCloudConfigured } from '../lib/supabase';
 import {
   BarChart3,
   Bell,
   BellOff,
   Clock,
-  Cloud,
-  CloudUpload,
   Droplets,
   ListTodo,
   Menu,
@@ -45,8 +42,6 @@ export function Sidebar({
   badges = {},
   isDark,
   onToggleTheme,
-  cloudUser,
-  onOpenAuth,
   remindersOn,
   open = true,
   onToggle,
@@ -142,22 +137,7 @@ export function Sidebar({
       <div className="space-y-2 p-4">
         <InstallButton variant="sidebar" />
         <div className="flex items-center gap-2">
-          {(isCloudConfigured || cloudUser) ? (
-          <button
-            onClick={onOpenAuth}
-            className={`flex flex-1 min-w-0 items-center gap-2 rounded-2xl border px-3 py-2 text-xs font-semibold transition cursor-pointer ${
-              cloudUser
-                ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300'
-                : 'border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 hover:border-emerald-500/40'
-            }`}
-            title={cloudUser ? cloudUser.email : 'Bulutli sinxronizatsiya'}
-          >
-            {cloudUser ? <Cloud className="h-4 w-4 shrink-0" /> : <CloudUpload className="h-4 w-4 shrink-0 text-sky-500" />}
-            <span className="truncate">{cloudUser ? cloudUser.email : 'Akkauntga kirish'}</span>
-          </button>
-          ) : (
-            <div className="flex-1" />
-          )}
+          <div className="flex-1" />
           <button
             onClick={() => onNavigate('settings')}
             className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition cursor-pointer ${

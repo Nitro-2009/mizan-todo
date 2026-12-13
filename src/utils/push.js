@@ -4,7 +4,10 @@
 
 import { isCloudConfigured, supabase } from '../lib/supabase';
 
-const VAPID_PUBLIC_KEY = import.meta.env.VITE_VAPID_PUBLIC_KEY;
+// Ochiq kalit (public) — maxfiy emas
+const VAPID_PUBLIC_KEY =
+  import.meta.env.VITE_VAPID_PUBLIC_KEY ||
+  'BCbcM01ZVJD2zCXRnFSeLh1EObcOxHS15y6G_RDSv4MQ2WGEFm6K_1-55wVL8x0qN12n0xASdUIeQJNBdm18rrs';
 const PUSH_FLAG_KEY = 'mizan_push_enabled_v1';
 const MAX_REMINDERS = 400;
 

@@ -36,7 +36,10 @@ export default function NotificationPrompt({ permission, onEnable }) {
         </div>
       </div>
       <button
-        onClick={onEnable}
+        onClick={() => {
+          dismiss();
+          onEnable();
+        }}
         className="shrink-0 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400 cursor-pointer"
       >
         Yoqish

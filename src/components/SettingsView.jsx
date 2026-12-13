@@ -1,11 +1,8 @@
-import { isCloudConfigured } from '../lib/supabase';
 import { pushConfigured } from '../utils/push';
 import { useState } from 'react';
 import {
-  BellRing,
   ChevronRight,
   Cloud,
-  CloudUpload,
   Keyboard,
   PlayCircle,
   Monitor,
@@ -37,34 +34,41 @@ function Switch({ on, color = 'bg-emerald-500' }) {
   );
 }
 
-const OFFICIAL_URL = 'https://nitro-2009.github.io/mizan-todo/';
-
-const PUSH_TEXT = {
-  on: { label: 'Faol', tone: 'text-emerald-500', hint: 'Ilova va brauzer yopiq bo‘lsa ham eslatmalar keladi.' },
-  off: { label: 'O‘chiq', tone: 'text-slate-400', hint: 'Yoqsangiz, ilova yopiq bo‘lganda ham eslatmalar keladi.' },
-  pending: { label: 'Ulanmoqda…', tone: 'text-amber-500', hint: '' },
-  error: { label: 'Xatolik', tone: 'text-rose-500', hint: 'Server bilan bog‘lanib bo‘lmadi. Keyinroq qayta urinib ko‘ring.' },
-  blocked: {
-    label: 'Ruxsat yo‘q',
-    tone: 'text-rose-500',
-    hint: 'Brauzer sozlamalarida ushbu sayt uchun bildirishnomalarga ruxsat bering.',
-  },
-  'ios-install': {
-    label: 'Avval o‘rnating',
-    tone: 'text-amber-500',
-    hint: 'iPhone’da fon bildirishnomalari uchun ilovani bosh ekranga qo‘shib, o‘sha yerdan oching.',
-  },
-  unsupported: {
-    label: 'Qo‘llanmaydi',
-    tone: 'text-slate-400',
-    hint: 'Bu brauzer fon bildirishnomalarini qo‘llamaydi. Ilova ochiq bo‘lganda eslatmalar keladi.',
-  },
-  unconfigured: {
-    label: 'Bu nusxada yo‘q',
-    tone: 'text-amber-500',
-    hint: 'Siz ilovaning serverga ulanmagan nusxasini ochgansiz. Fon bildirishnomalari rasmiy manzilda ishlaydi.',
-  },
-};
+/** Bitta "Bildirishnomalar" tugmasi ostidagi holat matni */
+function notifStatus({ on, permission, pushStatus }) {
+  if (permission === 'denied')
+    return { label: 'Bloklangan', tone: 'text-rose-500', hint: 'Brauzer bu sayt uchun bildirishnomalarni bloklagan.' };
+  if (permission === 'unsupported')
+    return { label: 'Qo‘llanmaydi', tone: 'text-slate-400', hint: 'Bu brauzer bildirishnomalarni qo‘llamaydi.' };
+  if (!on)
+    return {
+      label: 'O‘chiq',
+      tone: 'text-slate-400',
+      hint: 'Yoqing — vazifa vaqti kelganda ilova ochiq yoki yopiq bo‘lsa ham xabar keladi.',
+    };
+  switch (pushStatus) {
+    case 'on':
+      return { label: 'Faol', tone: 'text-emerald-500', hint: 'Ilova ochiq va yopiq bo‘lganda ham keladi.' };
+    case 'pending':
+      return { label: 'Ulanmoqda…', tone: 'text-amber-500', hint: 'Fon bildirishnomalari ulanmoqda.' };
+    case 'ios-install':
+      return {
+        label: 'Faol',
+        tone: 'text-emerald-500',
+        hint: 'Ilova ochiq bo‘lganda keladi. Yopiq holat uchun ilovani bosh ekranga qo‘shib, o‘sha yerdan oching.',
+      };
+    case 'unsupported':
+      return { label: 'Faol', tone: 'text-emerald-500', hint: 'Bu brauzerda faqat ilova ochiq bo‘lganda keladi.' };
+    case 'error':
+      return {
+        label: 'Qisman',
+        tone: 'text-amber-500',
+        hint: 'Ilova ochiq bo‘lganda keladi. Fon xizmatiga ulanib bo‘lmadi — o‘chirib, qayta yoqib ko‘ring.',
+      };
+    default:
+      return { label: 'Faol', tone: 'text-emerald-500', hint: 'Ilova ochiq bo‘lganda keladi.' };
+  }
+}
 
 export default function SettingsView({
   views,
@@ -73,11 +77,9 @@ export default function SettingsView({
   onToggleModule,
   permission,
   remindersEnabled,
-  onToggleReminders,
-  onEnableNotifications,
+  onToggleNotifications,
   onTestNotification,
   pushStatus,
-  onTogglePush,
   digest,
   onUpdateDigest,
   theme,
@@ -85,13 +87,14 @@ export default function SettingsView({
   userName,
   onUpdateName,
   cloudUser,
-  onOpenAuth,
+  syncStatus,
   onReplayOnboarding,
 }) {
   const [nameDraft, setNameDraft] = useState(userName);
   const { installed } = useInstallPrompt();
   const extraViews = views.slice(4); // pastki panelga sig'magan bo'limlar (telefonda)
-  const push = PUSH_TEXT[pushStatus] || PUSH_TEXT.off;
+  const notifOn = remindersEnabled && permission === 'granted';
+  const notif = notifStatus({ on: notifOn, permission, pushStatus });
 
 
   return (
@@ -164,53 +167,25 @@ export default function SettingsView({
 
       <Card title="Bildirishnomalar" subtitle="Vazifa, namoz va boshqa eslatmalar vaqti kelganda xabar beriladi.">
         <div className="space-y-2.5">
-          {permission === 'default' && (
-            <button
-              onClick={onEnableNotifications}
-              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-4 py-3 text-sm font-bold text-slate-950 hover:bg-emerald-400 cursor-pointer"
-            >
-              <BellRing className="h-4 w-4" /> Bildirishnomalarga ruxsat berish
-            </button>
-          )}
-          {permission === 'denied' && (
-            <p className="rounded-2xl bg-rose-500/10 border border-rose-500/30 p-3 text-xs text-rose-500">
-              Bildirishnomalar brauzerda bloklangan. Manzil satridagi qulf belgisi → “Bildirishnomalar” →
-              “Ruxsat berish” ni tanlang.
-            </p>
-          )}
-
           <button
-            onClick={onToggleReminders}
-            className="flex w-full items-center justify-between gap-3 rounded-2xl border border-slate-200 dark:border-slate-800 px-3.5 py-3 text-left cursor-pointer"
-          >
-            <span>
-              <span className="block text-sm font-semibold text-slate-900 dark:text-white">Eslatmalar</span>
-              <span className="block text-xs text-slate-500 dark:text-slate-400">Ovoz, ilova ichidagi banner va bildirishnoma</span>
-            </span>
-            <Switch on={remindersEnabled} />
-          </button>
-
-          <button
-            onClick={onTogglePush}
-            disabled={['unconfigured', 'unsupported', 'pending', 'ios-install'].includes(pushStatus) || !remindersEnabled}
+            onClick={onToggleNotifications}
+            disabled={pushStatus === 'pending' || permission === 'unsupported'}
             className="flex w-full items-center justify-between gap-3 rounded-2xl border border-slate-200 dark:border-slate-800 px-3.5 py-3 text-left disabled:cursor-default cursor-pointer"
           >
             <span className="min-w-0">
               <span className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white">
-                Ilova yopiq bo‘lganda ham
-                <span className={`text-[11px] font-bold ${push.tone}`}>· {push.label}</span>
+                Bildirishnomalar
+                <span className={`text-[11px] font-bold ${notif.tone}`}>· {notif.label}</span>
               </span>
-              <span className="block text-xs text-slate-500 dark:text-slate-400">{push.hint}</span>
+              <span className="block text-xs text-slate-500 dark:text-slate-400">{notif.hint}</span>
             </span>
-            <Switch on={pushStatus === 'on'} />
+            <Switch on={notifOn} />
           </button>
-          {pushStatus === 'unconfigured' && (
-            <a
-              href={OFFICIAL_URL}
-              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-4 py-2.5 text-sm font-bold text-slate-950 hover:bg-emerald-400"
-            >
-              Rasmiy ilovani ochish
-            </a>
+          {permission === 'denied' && (
+            <p className="rounded-2xl bg-rose-500/10 border border-rose-500/30 p-3 text-xs text-rose-500">
+              Ruxsat berish uchun: manzil satridagi qulf belgisi → “Bildirishnomalar” → “Ruxsat berish”, so‘ng sahifani
+              yangilang.
+            </p>
           )}
 
           <button
@@ -292,35 +267,13 @@ export default function SettingsView({
             Saqlash
           </button>
         </form>
-        {(isCloudConfigured || cloudUser) && (
-        <button
-          onClick={onOpenAuth}
-          className="mt-2.5 flex w-full items-center gap-3 rounded-2xl border border-slate-200 dark:border-slate-800 px-3.5 py-3 text-left cursor-pointer hover:border-emerald-500/40"
-        >
-          <span
-            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
-              cloudUser ? 'bg-emerald-500/15 text-emerald-500' : 'bg-sky-500/15 text-sky-500'
-            }`}
-          >
-            {cloudUser ? <Cloud className="h-5 w-5" /> : <CloudUpload className="h-5 w-5" />}
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white">
-              {cloudUser ? 'Bulut bilan ulangan' : 'Akkauntga kirish'}
-              {!cloudUser && (
-                <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold text-slate-500">
-                  ixtiyoriy
-                </span>
-              )}
-            </span>
-            <span className="block truncate text-xs text-slate-500 dark:text-slate-400">
-              {cloudUser
-                ? cloudUser.email
-                : 'Telefon va kompyuterda bir xil vazifalar. Bildirishnomalar uchun shart emas.'}
-            </span>
-          </span>
-          <ChevronRight className="h-4 w-4 text-slate-400" />
-        </button>
+        {cloudUser && (
+          <p className="mt-2.5 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+            <Cloud className={`h-4 w-4 ${syncStatus === 'error' ? 'text-amber-500' : 'text-emerald-500'}`} />
+            {syncStatus === 'error'
+              ? 'Bulutga saqlab bo‘lmadi — internet qaytganda qayta urinadi'
+              : 'Ma’lumotlaringiz avtomatik ravishda bulutda saqlanmoqda'}
+          </p>
         )}
       </Card>
 
