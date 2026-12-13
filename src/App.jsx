@@ -26,7 +26,7 @@ import {
   syncPushReminders,
 } from './utils/push';
 import { primeFocusMusic } from './utils/focusMusic';
-import { playPrayerChime, playSoftSuccess, playTaskChime, playWaterDrop } from './utils/sound';
+import { playAllPrayersDone, playPrayerChime, playSoftSuccess, playTaskChime } from './utils/sound';
 import { BottomNav, MobileHeader, Sidebar, VIEW_META, getEnabledViews } from './components/Navigation';
 import GreetingCard from './components/GreetingCard';
 import PrayerPanel from './components/PrayerPanel';
@@ -39,11 +39,11 @@ import ReminderAlerts from './components/ReminderAlerts';
 import Toast from './components/Toast';
 import NotificationPrompt from './components/NotificationPrompt';
 import TodayPanel from './components/TodayPanel';
-import WaterView from './components/WaterView';
 import ExpensesView from './components/ExpensesView';
 import SettingsView from './components/SettingsView';
 import Onboarding from './components/Onboarding';
 import ConfirmDialog from './components/ConfirmDialog';
+import PrayersComplete from './components/PrayersComplete';
 
 const REMINDER_PREF_KEY = 'mizan_prayer_reminders_v1';
 const FIRED_KEY = 'mizan_fired_reminders_v1';
@@ -105,6 +105,7 @@ export default function App() {
   const [pushStatus, setPushStatus] = useState('off');
   const [alerts, setAlerts] = useState([]);
   const [toast, setToast] = useState(null);
+  const [prayersCelebrate, setPrayersCelebrate] = useState(false);
   const [syncingCity, setSyncingCity] = useState(false);
   const [syncError, setSyncError] = useState('');
   const [cloudUser, setCloudUser] = useState(null);
@@ -306,7 +307,7 @@ export default function App() {
   const reminders = useMemo(
     () => buildReminders(state),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [state.tasks, state.prayers, state.prayerCalendar, state.modules, state.preReminderMinutes, state.water, state.digest, tick]
+    [state.tasks, state.prayers, state.prayerCalendar, state.modules, state.preReminderMinutes, state.digest, tick]
   );
 
   const markFired = (id) => {
@@ -325,7 +326,6 @@ export default function App() {
 
       if (r.kind === 'prayer') playPrayerChime();
       else if (r.kind === 'task') playTaskChime();
-      else if (r.kind === 'water') playWaterDrop();
       else playSoftSuccess();
 
       setAlerts((prev) => [r, ...prev.filter((a) => a.tag !== r.tag)].slice(0, 3));
@@ -403,8 +403,6 @@ export default function App() {
       });
     } else if (kind === 'prayer' || kind === 'prayer-pre') {
       setState((prev) => setPrayerDone(prev, refId, true));
-    } else if (kind === 'water') {
-      setState((prev) => addWaterInState(prev, 1));
     }
     setAlerts((prev) => prev.filter((a) => !(a.refId === refId && a.kind === kind)));
   }, []);
@@ -625,7 +623,27 @@ export default function App() {
     showToast(`${ids.length} ta vazifa ertaga ko‘chirildi`);
   };
 
-  /* ------------------------------ Namoz / suv / xarajat ------------------------------ */
+  /* ------------------------------ Namoz / xarajat ------------------------------ */
+
+  // Kunning barcha namozlari ado etilganda — maxsus ohang va tilak (kuniga bir marta)
+  const prayersDone = state.prayers.filter((p) => p.completed).length;
+  const prevPrayersDoneRef = useRef(prayersDone);
+  useEffect(() => {
+    const prev = prevPrayersDoneRef.current;
+    prevPrayersDoneRef.current = prayersDone;
+    const total = state.prayers.length;
+    if (!state.modules.prayers || !total || prayersDone < total || prev >= total) return;
+    const key = 'mizan_prayers_celebrated_v1';
+    const today = getTodayKey();
+    try {
+      if (localStorage.getItem(key) === today) return;
+      localStorage.setItem(key, today);
+    } catch {
+      // ignore
+    }
+    setTimeout(() => playAllPrayersDone(), 350);
+    setPrayersCelebrate(true);
+  }, [prayersDone, state.prayers.length, state.modules.prayers]);
 
   const handleTogglePrayer = (id) => {
     const prayer = stateRef.current.prayers.find((p) => p.id === id);
@@ -639,12 +657,6 @@ export default function App() {
       ...prev,
       prayers: prev.prayers.map((p) => (p.id === id ? { ...p, ...patch } : p)),
     }));
-  };
-
-  const handleAddWater = (delta) => {
-    if (delta > 0) playWaterDrop();
-    setState((prev) => addWaterInState(prev, delta));
-    if (delta > 0) setAlerts((prev) => prev.filter((a) => a.kind !== 'water'));
   };
 
   const handleLogMinutes = useCallback((mins) => {
@@ -788,7 +800,6 @@ export default function App() {
             state={state}
             reminders={remindersOn ? reminders : []}
             remindersOn={remindersOn}
-            onAddWater={handleAddWater}
             onNavigate={navigate}
           />
         </aside>
@@ -822,14 +833,6 @@ export default function App() {
         onToggleTask={handleToggleTask}
         onTogglePrayer={handleTogglePrayer}
         onStartFocus={startFocus}
-      />
-    );
-  } else if (view === 'water') {
-    content = (
-      <WaterView
-        water={state.water}
-        onAdd={handleAddWater}
-        onUpdate={(patch) => setState((prev) => ({ ...prev, water: { ...prev.water, ...patch } }))}
       />
     );
   } else if (view === 'expenses') {
@@ -964,7 +967,6 @@ export default function App() {
             onDone={(a) => {
               if (a.kind === 'task') handleToggleTask(a.refId);
               else if (a.kind.startsWith('prayer')) handleTogglePrayer(a.refId);
-              else if (a.kind === 'water') handleAddWater(1);
               setAlerts((prev) => prev.filter((x) => x.id !== a.id));
             }}
             onSnooze={handleSnooze}
@@ -1009,6 +1011,7 @@ export default function App() {
 
 
       <Toast key={toast?.key} toast={toast} onClose={closeToast} />
+      {prayersCelebrate && <PrayersComplete userName={state.userName} onClose={() => setPrayersCelebrate(false)} />}
       <ConfirmDialog
         open={carryConfirm > 0}
         icon={<ArrowRightCircle className="h-6 w-6" />}
@@ -1067,11 +1070,3 @@ function setPrayerDone(prev, id, done) {
   };
 }
 
-function addWaterInState(prev, delta) {
-  const today = getTodayKey();
-  const current = prev.water.log?.[today] || 0;
-  return {
-    ...prev,
-    water: { ...prev.water, log: { ...prev.water.log, [today]: Math.max(0, current + delta) } },
-  };
-}

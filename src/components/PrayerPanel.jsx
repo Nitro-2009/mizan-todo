@@ -249,6 +249,7 @@ export default function PrayerPanel({
               <button
                 onClick={() => onTogglePrayer(prayer.id)}
                 className="flex flex-1 min-w-0 items-center gap-2.5 sm:gap-3 text-left cursor-pointer"
+                aria-label={`${prayer.name}: ${prayer.completed ? 'o‘qilmagan deb belgilash' : 'o‘qildi deb belgilash'}`}
               >
                 {prayer.completed ? (
                   <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-500" />

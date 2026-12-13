@@ -1,31 +1,33 @@
-// Fokus rejimi uchun sokin fon musiqasi — Web Audio API orqali real vaqtda yaratiladi.
-// Internet va audio fayllar kerak emas; har bir vazifa turiga o'z "ovoz manzarasi".
+// Fokus rejimi uchun tinchlantiruvchi fon musiqasi.
+// Ovozlar Web Audio orqali real vaqtda yaratiladi (faqat yumshoq sinus/uchburchak to'lqinlar,
+// aks-sado va yuqori chastotalarni kesuvchi filtr bilan). Istasangiz — o'z musiqa faylingiz.
 
 export const SOUNDSCAPES = [
-  { id: 'deep', emoji: '🎹', label: 'Chuqur ish', hint: 'Iliq akkordlar va mayin shovqin' },
-  { id: 'rain', emoji: '🌧️', label: 'Yomg‘ir', hint: 'Yomg‘ir va kamdan-kam pianino' },
-  { id: 'warm', emoji: '🎐', label: 'Iliq kayfiyat', hint: 'Musiqa qutisi va yumshoq fon' },
-  { id: 'ocean', emoji: '🌊', label: 'Dengiz', hint: 'To‘lqinlar va past qo‘ng‘iroq' },
-  { id: 'noise', emoji: '🌫️', label: 'Sokin shovqin', hint: 'Jigarrang shovqin — chalg‘ituvchi ovozlarni yopadi' },
+  { id: 'piano', emoji: '🎹', label: 'Sokin pianino', hint: 'Sekin, yumshoq pianino notalari' },
+  { id: 'rain', emoji: '🌧️', label: 'Yomg‘ir', hint: 'Bir tekis, mayin yomg‘ir shovqini' },
+  { id: 'bowls', emoji: '🔔', label: 'Kuylovchi kosalar', hint: 'Uzoq sado beruvchi kosa tovushlari' },
+  { id: 'ocean', emoji: '🌊', label: 'Dengiz', hint: 'Sekin kelib-ketuvchi to‘lqinlar' },
+  { id: 'space', emoji: '🌌', label: 'Kosmik', hint: 'Iliq, sekin o‘zgaruvchi akkordlar' },
+  { id: 'own', emoji: '🎵', label: 'O‘z musiqam', hint: 'Qurilmangizdagi musiqa fayli' },
 ];
 
 /** Vazifa toifasiga mos ovoz manzarasi */
 export const SOUNDSCAPE_BY_CATEGORY = {
-  ish: 'deep',
+  ish: 'piano',
   oqish: 'rain',
-  shaxsiy: 'warm',
+  shaxsiy: 'space',
   sogliq: 'ocean',
-  boshqa: 'noise',
+  boshqa: 'bowls',
 };
 
-const PREF_KEY = 'mizan_focus_music_v1';
+const PREF_KEY = 'mizan_focus_music_v2';
 
 export function readMusicPrefs() {
   try {
     const raw = JSON.parse(localStorage.getItem(PREF_KEY) || '{}');
-    return { muted: Boolean(raw.muted), volume: Number.isFinite(raw.volume) ? raw.volume : 0.6 };
+    return { muted: Boolean(raw.muted), volume: Number.isFinite(raw.volume) ? raw.volume : 0.5 };
   } catch {
-    return { muted: false, volume: 0.6 };
+    return { muted: false, volume: 0.5 };
   }
 }
 
@@ -37,9 +39,63 @@ export function saveMusicPrefs(prefs) {
   }
 }
 
+/* ----------------------------- O'z musiqam (IndexedDB) ----------------------------- */
+
+const DB_NAME = 'mizan-media';
+const STORE = 'files';
+const OWN_KEY = 'focus-music';
+
+function openDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore(STORE);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+export async function saveOwnMusic(file) {
+  const db = await openDb();
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE, 'readwrite');
+    tx.objectStore(STORE).put({ blob: file, name: file.name, type: file.type }, OWN_KEY);
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error);
+  });
+  db.close();
+}
+
+export async function loadOwnMusic() {
+  try {
+    const db = await openDb();
+    const rec = await new Promise((resolve, reject) => {
+      const req = db.transaction(STORE).objectStore(STORE).get(OWN_KEY);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    return rec;
+  } catch {
+    return null;
+  }
+}
+
+/* ----------------------------- audio zanjiri ----------------------------- */
+
 let ctx = null;
-let master = null;
-let current = null; // { id, stop() }
+let master = null; // ovoz balandligi
+let input = null; // barcha manzaralar shu yerga ulanadi
+let current = null; // { id, bus, scape }
+
+function impulseResponse(c, seconds = 4, decay = 2.5) {
+  const len = Math.floor(c.sampleRate * seconds);
+  const buf = c.createBuffer(2, len, c.sampleRate);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = buf.getChannelData(ch);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** decay;
+  }
+  return buf;
+}
 
 function getCtx() {
   if (typeof window === 'undefined') return null;
@@ -49,6 +105,28 @@ function getCtx() {
     ctx = new Ctx();
     master = ctx.createGain();
     master.gain.value = 0;
+    // yumshatish: yuqori chastotalarni kesish + yengil kompressor
+    const tone = ctx.createBiquadFilter();
+    tone.type = 'lowpass';
+    tone.frequency.value = 4200;
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -22;
+    comp.ratio.value = 3;
+    input = ctx.createGain();
+    // quruq + aks-sado
+    const reverb = ctx.createConvolver();
+    reverb.buffer = impulseResponse(ctx);
+    const wet = ctx.createGain();
+    wet.gain.value = 0.45;
+    const dry = ctx.createGain();
+    dry.gain.value = 0.75;
+    input.connect(dry);
+    input.connect(reverb);
+    reverb.connect(wet);
+    dry.connect(tone);
+    wet.connect(tone);
+    tone.connect(comp);
+    comp.connect(master);
     master.connect(ctx.destination);
   }
   return ctx;
@@ -60,9 +138,11 @@ export function primeFocusMusic() {
   if (c && c.state === 'suspended') c.resume().catch(() => {});
 }
 
-/* ----------------------------- yordamchi bloklar ----------------------------- */
+/* ----------------------------- tovush bloklari ----------------------------- */
 
-function noiseBuffer(c, kind = 'brown', seconds = 4) {
+const hz = (midi) => 440 * 2 ** ((midi - 69) / 12);
+
+function noiseBuffer(c, kind, seconds = 6) {
   const len = Math.floor(c.sampleRate * seconds);
   const buf = c.createBuffer(1, len, c.sampleRate);
   const d = buf.getChannelData(0);
@@ -73,114 +153,121 @@ function noiseBuffer(c, kind = 'brown', seconds = 4) {
     if (kind === 'brown') {
       last = (last + 0.02 * w) / 1.02;
       d[i] = last * 3.5;
-    } else if (kind === 'pink') {
+    } else {
       b0 = 0.99765 * b0 + w * 0.099046;
       b1 = 0.963 * b1 + w * 0.2965164;
       b2 = 0.57 * b2 + w * 1.0526913;
-      d[i] = (b0 + b1 + b2 + w * 0.1848) * 0.12;
-    } else {
-      d[i] = w * 0.5;
+      d[i] = (b0 + b1 + b2 + w * 0.1848) * 0.11;
     }
   }
   return buf;
 }
 
-function loopNoise(c, out, kind, gainValue, filter) {
+function noiseLayer(c, out, kind, vol, lp, hp) {
   const src = c.createBufferSource();
   src.buffer = noiseBuffer(c, kind);
   src.loop = true;
-  const g = c.createGain();
-  g.gain.value = gainValue;
   let node = src;
-  if (filter) {
-    const f = c.createBiquadFilter();
-    f.type = filter.type;
-    f.frequency.value = filter.freq;
-    f.Q.value = filter.q ?? 0.7;
-    node.connect(f);
-    node = f;
+  for (const [type, f] of [['lowpass', lp], ['highpass', hp]]) {
+    if (!f) continue;
+    const flt = c.createBiquadFilter();
+    flt.type = type;
+    flt.frequency.value = f;
+    node.connect(flt);
+    node = flt;
   }
+  const g = c.createGain();
+  g.gain.value = vol;
   node.connect(g);
   g.connect(out);
   src.start();
-  return { src, gain: g };
+  return { src, gain: g, stop: (t) => src.stop(t) };
 }
 
-/** Yumshoq "pianino / qo'ng'iroq" notasi */
-function pluck(c, out, freq, t, { vol = 0.12, decay = 2.6, bright = 0.25, type = 'sine' } = {}) {
+/** Yumshoq pianino notasi: sekin so'nuvchi sinus + ozgina garmonika */
+function piano(c, out, freq, t, vol = 0.09) {
   const g = c.createGain();
   g.gain.setValueAtTime(0.0001, t);
-  g.gain.exponentialRampToValueAtTime(vol, t + 0.015);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + decay);
-  g.connect(out);
+  g.gain.exponentialRampToValueAtTime(vol, t + 0.02);
+  g.gain.exponentialRampToValueAtTime(vol * 0.35, t + 0.6);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 4.5);
+  const lp = c.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.setValueAtTime(2400, t);
+  lp.frequency.exponentialRampToValueAtTime(700, t + 3);
+  g.connect(lp);
+  lp.connect(out);
   [
-    [1, 1],
-    [2, bright],
-    [3, bright * 0.35],
-  ].forEach(([mult, amp]) => {
+    [1, 1, 'sine'],
+    [2, 0.18, 'sine'],
+    [3, 0.05, 'triangle'],
+  ].forEach(([m, a, type]) => {
     const o = c.createOscillator();
     o.type = type;
-    o.frequency.value = freq * mult;
+    o.frequency.value = freq * m;
     const og = c.createGain();
-    og.gain.value = amp;
+    og.gain.value = a;
     o.connect(og);
     og.connect(g);
     o.start(t);
-    o.stop(t + decay + 0.1);
+    o.stop(t + 4.7);
   });
 }
 
-/** Sekin almashinadigan akkordlar (pad) — 3 ta ovoz, har biri 2 ta biroz farqli osilator */
-function createPad(c, out, { vol = 0.05, cutoff = 900, type = 'sawtooth' } = {}) {
-  const filter = c.createBiquadFilter();
-  filter.type = 'lowpass';
-  filter.frequency.value = cutoff;
-  filter.Q.value = 0.4;
+/** Kuylovchi kosa: noharmonik partiallar, juda uzoq so'nish, yengil "to'lqinlanish" */
+function bowl(c, out, freq, t, vol = 0.06) {
+  [
+    [1, 1, 12],
+    [2.76, 0.4, 8],
+    [5.4, 0.12, 5],
+  ].forEach(([ratio, amp, dur], k) => {
+    [0, 1.2].forEach((beat) => {
+      const o = c.createOscillator();
+      o.type = 'sine';
+      o.frequency.value = freq * ratio + beat * (k + 1);
+      const g = c.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(vol * amp, t + 0.08);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g);
+      g.connect(out);
+      o.start(t);
+      o.stop(t + dur + 0.1);
+    });
+  });
+}
+
+/** Sekin almashinadigan iliq akkordlar (faqat sinus va uchburchak) */
+function warmPad(c, out, vol = 0.035) {
   const g = c.createGain();
   g.gain.value = vol;
-  filter.connect(g);
+  const lp = c.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.value = 900;
+  lp.connect(g);
   g.connect(out);
-  // filtrni sekin "nafas oldirish"
-  const lfo = c.createOscillator();
-  lfo.frequency.value = 0.05;
-  const lfoGain = c.createGain();
-  lfoGain.gain.value = cutoff * 0.35;
-  lfo.connect(lfoGain);
-  lfoGain.connect(filter.frequency);
-  lfo.start();
-
-  const voices = [0, 1, 2].map(() =>
-    [-6, 6].map((detune) => {
-      const o = c.createOscillator();
-      o.type = type;
-      o.detune.value = detune;
-      o.frequency.value = 220;
-      o.connect(filter);
-      o.start();
-      return o;
-    })
-  );
+  const voices = [0, 1, 2, 3].map((i) => {
+    const o = c.createOscillator();
+    o.type = i % 2 ? 'triangle' : 'sine';
+    o.detune.value = (i - 1.5) * 4;
+    o.frequency.value = 220;
+    o.connect(lp);
+    o.start();
+    return o;
+  });
   return {
-    setChord(freqs, t, glide = 2.5) {
-      voices.forEach((pair, i) =>
-        pair.forEach((o) => {
-          o.frequency.cancelScheduledValues(t);
-          o.frequency.setTargetAtTime(freqs[i % freqs.length], t, glide / 3);
-        })
-      );
+    setChord(freqs, t) {
+      voices.forEach((o, i) => o.frequency.setTargetAtTime(freqs[i % freqs.length], t, 2.5));
     },
     stop(t) {
-      voices.flat().forEach((o) => o.stop(t));
-      lfo.stop(t);
+      voices.forEach((o) => o.stop(t));
     },
   };
 }
 
-const hz = (midi) => 440 * 2 ** ((midi - 69) / 12);
-
 /* ----------------------------- ovoz manzaralari ----------------------------- */
 
-function buildScape(id, c, out) {
+function buildScape(id, c, out, ownUrl) {
   const timers = [];
   const nodes = [];
   const every = (ms, fn) => {
@@ -188,85 +275,90 @@ function buildScape(id, c, out) {
     timers.push(setInterval(fn, ms));
   };
 
-  if (id === 'deep') {
-    // Cmaj7 – Am7 – Fmaj7 – G6, har biri ~12 soniya
-    const chords = [
-      [48, 55, 64],
-      [45, 52, 60],
-      [41, 52, 57],
-      [43, 50, 59],
-    ].map((ch) => ch.map(hz));
-    const pad = createPad(c, out, { vol: 0.045, cutoff: 750 });
-    nodes.push(pad);
-    nodes.push(loopNoise(c, out, 'brown', 0.05, { type: 'lowpass', freq: 500 }).src);
-    let i = 0;
-    every(12000, () => {
-      pad.setChord(chords[i % chords.length], c.currentTime + 0.05);
-      // akkord ichidan bitta yumshoq nota
-      const top = chords[i % chords.length][2] * 2;
-      pluck(c, out, top, c.currentTime + 0.8 + Math.random(), { vol: 0.05, decay: 4, bright: 0.15 });
-      i++;
-    });
-  } else if (id === 'rain') {
-    nodes.push(loopNoise(c, out, 'pink', 0.22, { type: 'highpass', freq: 900 }).src);
-    nodes.push(loopNoise(c, out, 'brown', 0.08, { type: 'lowpass', freq: 400 }).src);
-    // tomchilar
-    every(180, () => {
-      if (Math.random() < 0.35) {
-        const t = c.currentTime + Math.random() * 0.15;
-        pluck(c, out, 2400 + Math.random() * 2600, t, { vol: 0.012, decay: 0.08, bright: 0 });
-      }
-    });
-    // kamdan-kam pianino (D minor pentatonika)
-    const scale = [62, 65, 67, 69, 72, 74, 77].map(hz);
-    every(3500, () => {
-      if (Math.random() < 0.6) {
-        const f = scale[Math.floor(Math.random() * scale.length)];
-        pluck(c, out, f, c.currentTime + Math.random() * 1.5, { vol: 0.07, decay: 3.5, bright: 0.2 });
-      }
-    });
-  } else if (id === 'warm') {
-    const pad = createPad(c, out, { vol: 0.03, cutoff: 600, type: 'triangle' });
+  if (id === 'piano') {
+    // C major pentatonika, sekin "o'ylanayotgan" kuy + juda past fon akkordi
+    const pad = warmPad(c, out, 0.02);
     nodes.push(pad);
     const chords = [
-      [53, 57, 60],
-      [50, 57, 62],
-      [46, 53, 58],
-      [48, 55, 60],
+      [48, 55, 60, 64],
+      [45, 52, 57, 60],
+      [41, 48, 53, 57],
+      [43, 50, 55, 59],
     ];
+    const scale = [60, 62, 64, 67, 69, 72, 74, 76];
     let bar = 0;
-    every(8000, () => {
-      const ch = chords[bar % chords.length];
-      pad.setChord(ch.map(hz), c.currentTime + 0.05);
-      // musiqa qutisi arpedjiosi
-      const arp = [ch[0] + 24, ch[1] + 24, ch[2] + 24, ch[1] + 24, ch[2] + 26, ch[2] + 24];
-      arp.forEach((m, k) => {
-        if (Math.random() < 0.85) {
-          pluck(c, out, hz(m), c.currentTime + 0.2 + k * 1.2, { vol: 0.045, decay: 2.2, bright: 0.4, type: 'triangle' });
-        }
-      });
+    let idx = 3;
+    every(9600, () => {
+      const t0 = c.currentTime + 0.1;
+      pad.setChord(chords[bar % 4].map(hz), t0);
+      piano(c, out, hz(chords[bar % 4][0]), t0, 0.06); // bas
+      // to'rtta sekin nota — kuy qadam-baqadam yuradi
+      for (let k = 0; k < 4; k++) {
+        if (Math.random() < 0.2) continue;
+        idx = Math.max(0, Math.min(scale.length - 1, idx + [-2, -1, 1, 2][Math.floor(Math.random() * 4)]));
+        piano(c, out, hz(scale[idx]), t0 + 0.6 + k * 2.3 + Math.random() * 0.2, 0.07);
+      }
       bar++;
     });
+  } else if (id === 'rain') {
+    // faqat bir tekis yomg'ir — keskin tovushlarsiz
+    const rain = noiseLayer(c, out, 'pink', 0.5, 2600, 350);
+    nodes.push(rain);
+    nodes.push(noiseLayer(c, out, 'brown', 0.18, 300));
+    every(7000, () => {
+      const t = c.currentTime;
+      rain.gain.gain.setTargetAtTime(0.38 + Math.random() * 0.2, t, 2.5);
+    });
+  } else if (id === 'bowls') {
+    nodes.push(noiseLayer(c, out, 'brown', 0.06, 250));
+    const notes = [hz(50), hz(55), hz(57), hz(62)];
+    every(8000, () => {
+      bowl(c, out, notes[Math.floor(Math.random() * notes.length)], c.currentTime + 0.1 + Math.random());
+    });
   } else if (id === 'ocean') {
-    const wave = loopNoise(c, out, 'pink', 0.0, { type: 'lowpass', freq: 700 });
-    nodes.push(wave.src);
-    nodes.push(loopNoise(c, out, 'brown', 0.05, { type: 'lowpass', freq: 250 }).src);
-    every(9000, () => {
+    const wave = noiseLayer(c, out, 'pink', 0.02, 900, 80);
+    nodes.push(wave);
+    nodes.push(noiseLayer(c, out, 'brown', 0.08, 200));
+    every(10000, () => {
       const t = c.currentTime + 0.05;
-      const len = 7 + Math.random() * 2;
+      const len = 8 + Math.random() * 2;
       wave.gain.gain.cancelScheduledValues(t);
-      wave.gain.gain.setValueAtTime(0.03, t);
-      wave.gain.gain.linearRampToValueAtTime(0.32, t + len * 0.45);
-      wave.gain.gain.linearRampToValueAtTime(0.03, t + len);
+      wave.gain.gain.setValueAtTime(Math.max(wave.gain.gain.value, 0.02), t);
+      wave.gain.gain.linearRampToValueAtTime(0.42, t + len * 0.4);
+      wave.gain.gain.linearRampToValueAtTime(0.02, t + len);
     });
-    every(14000, () => {
-      if (Math.random() < 0.7) pluck(c, out, hz(57 + [0, 7, 12][Math.floor(Math.random() * 3)]), c.currentTime + 2, { vol: 0.05, decay: 6, bright: 0.1 });
-    });
-  } else {
-    nodes.push(loopNoise(c, out, 'brown', 0.3, { type: 'lowpass', freq: 900 }).src);
-    const pad = createPad(c, out, { vol: 0.012, cutoff: 300, type: 'sine' });
-    pad.setChord([hz(38), hz(45), hz(50)], c.currentTime);
+  } else if (id === 'space') {
+    const pad = warmPad(c, out, 0.05);
     nodes.push(pad);
+    const chords = [
+      [45, 52, 57, 64],
+      [41, 48, 57, 60],
+      [43, 50, 55, 62],
+      [40, 47, 55, 59],
+    ];
+    let i = 0;
+    every(16000, () => {
+      pad.setChord(chords[i % 4].map(hz), c.currentTime + 0.1);
+      if (Math.random() < 0.6) bowl(c, out, hz(chords[i % 4][3] + 12), c.currentTime + 5, 0.02);
+      i++;
+    });
+  } else if (id === 'own' && ownUrl) {
+    const audio = new Audio(ownUrl);
+    audio.loop = true;
+    audio.crossOrigin = 'anonymous';
+    const src = c.createMediaElementSource(audio);
+    // o'z musiqasiga aks-sado kerak emas — to'g'ridan-to'g'ri master'ga
+    src.connect(master);
+    audio.play().catch(() => {});
+    nodes.push({
+      stop: () => {
+        audio.pause();
+        src.disconnect();
+        URL.revokeObjectURL(ownUrl);
+      },
+      pause: () => audio.pause(),
+      resume: () => audio.play().catch(() => {}),
+    });
   }
 
   return {
@@ -276,10 +368,12 @@ function buildScape(id, c, out) {
         try {
           n.stop(at);
         } catch {
-          // already stopped
+          // allaqachon to'xtagan
         }
       });
     },
+    pause: () => nodes.forEach((n) => n.pause?.()),
+    resume: () => nodes.forEach((n) => n.resume?.()),
   };
 }
 
@@ -287,10 +381,11 @@ function buildScape(id, c, out) {
 
 function targetVolume() {
   const { muted, volume } = readMusicPrefs();
-  return muted ? 0 : Math.max(0, Math.min(1, volume)) * 0.9;
+  return muted ? 0 : Math.max(0, Math.min(1, volume));
 }
 
-export function startFocusMusic(id) {
+/** Musiqani boshlash. "own" uchun avval faylni IndexedDB'dan yuklaydi. */
+export async function startFocusMusic(id) {
   const c = getCtx();
   if (!c) return false;
   if (c.state === 'suspended') c.resume().catch(() => {});
@@ -298,28 +393,40 @@ export function startFocusMusic(id) {
     resumeFocusMusic();
     return true;
   }
+  let ownUrl = null;
+  if (id === 'own') {
+    const rec = await loadOwnMusic();
+    if (!rec?.blob) return false;
+    ownUrl = URL.createObjectURL(rec.blob);
+  }
   const now = c.currentTime;
-  if (current) current.scape.stop(now + 0.05);
-  // har bir manzara o'z gain'iga ulanadi — almashganda yumshoq o'tish
+  if (current) {
+    const old = current;
+    old.bus.gain.setTargetAtTime(0.0001, now, 0.5);
+    old.scape.stop(now + 2.5);
+    setTimeout(() => old.bus.disconnect(), 3000);
+  }
   const bus = c.createGain();
   bus.gain.setValueAtTime(0.0001, now);
-  bus.gain.exponentialRampToValueAtTime(1, now + 2.5);
-  bus.connect(master);
-  current = { id, bus, scape: buildScape(id, c, bus) };
+  bus.gain.exponentialRampToValueAtTime(1, now + 3);
+  bus.connect(input);
+  current = { id, bus, scape: buildScape(id, c, bus, ownUrl) };
   master.gain.cancelScheduledValues(now);
-  master.gain.setTargetAtTime(targetVolume(), now, 0.6);
+  master.gain.setTargetAtTime(targetVolume(), now, 0.8);
   return true;
 }
 
 export function pauseFocusMusic() {
   if (!ctx || !master) return;
-  master.gain.setTargetAtTime(0, ctx.currentTime, 0.25);
+  master.gain.setTargetAtTime(0, ctx.currentTime, 0.3);
+  current?.scape.pause();
 }
 
 export function resumeFocusMusic() {
   if (!ctx || !master) return;
   if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-  master.gain.setTargetAtTime(targetVolume(), ctx.currentTime, 0.4);
+  current?.scape.resume();
+  master.gain.setTargetAtTime(targetVolume(), ctx.currentTime, 0.5);
 }
 
 /** Ovoz balandligi yoki ovozsiz rejim o'zgarganda */

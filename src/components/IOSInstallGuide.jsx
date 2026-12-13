@@ -4,7 +4,7 @@ import { getIOSBrowser, getSafariMajor } from '../hooks/useInstallPrompt';
 
 function Step({ n, icon, children }) {
   return (
-    <li className="ob-up flex items-center gap-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 p-3" style={{ animationDelay: `${n * 90}ms` }}>
+    <li className="flex items-center gap-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 p-3">
       <span className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-500/15 text-sky-500">
         {icon}
         <span className="absolute -left-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-emerald-500 text-[10px] font-bold text-slate-950">

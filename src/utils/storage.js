@@ -77,7 +77,6 @@ function createDefaultState(today) {
     focusMinutesTotal: 0,
     modules: { ...DEFAULT_MODULES },
     digest: { enabled: true, time: '08:00' },
-    water: { goal: 8, remind: true, intervalHours: 2, start: '08:00', end: '22:00', log: {} },
     expenses: [],
     cards: [],
     expenseBudget: 0,
@@ -157,7 +156,6 @@ export function normalizeState(raw, today = getTodayKey()) {
   const prayers =
     Array.isArray(raw.prayers) && raw.prayers.length === 5 ? raw.prayers : base.prayers;
   const tasks = Array.isArray(raw.tasks) ? raw.tasks.map(normalizeTask) : base.tasks;
-  const water = raw.water && typeof raw.water === 'object' ? raw.water : {};
 
   const state = {
     ...base,
@@ -177,9 +175,10 @@ export function normalizeState(raw, today = getTodayKey()) {
     lastPrayerDate: raw.lastPrayerDate || today,
     history: raw.history && typeof raw.history === 'object' ? { ...raw.history } : {},
     focusMinutesTotal: Number(raw.focusMinutesTotal) || 0,
-    modules: { ...DEFAULT_MODULES, ...(raw.modules || {}) },
+    modules: Object.fromEntries(
+      Object.keys(DEFAULT_MODULES).map((k) => [k, Boolean({ ...DEFAULT_MODULES, ...(raw.modules || {}) }[k])])
+    ),
     digest: { ...base.digest, ...(raw.digest || {}) },
-    water: { ...base.water, ...water, log: { ...(water.log || {}) } },
     expenses: Array.isArray(raw.expenses) ? raw.expenses : [],
     // Kartalar: to'liq raqam faqat shu qurilmada saqlanadi (bulutga yuborilmaydi), CVV hech qachon
     cards: Array.isArray(raw.cards)

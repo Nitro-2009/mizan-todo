@@ -1,11 +1,10 @@
-import { BellRing, Droplets, MoonStar, Plus, Sparkles } from 'lucide-react';
+import { BellRing, MoonStar, Sparkles } from 'lucide-react';
 import { formatCountdown, formatHHMM, getNextPrayer, getTodayKey, isTaskForToday } from '../utils/storage';
 
 const KIND_LABEL = {
   task: 'Vazifa',
   prayer: 'Namoz',
   'prayer-pre': 'Namozdan oldin',
-  water: 'Suv',
   digest: 'Kun rejasi',
 };
 
@@ -22,7 +21,7 @@ function formatWhen(ms, now) {
 }
 
 /** Kompyuter ekranida o'ng ustun: kun yakuni, yaqin eslatmalar, mini-vidjetlar */
-export default function TodayPanel({ state, reminders, remindersOn, onAddWater, onNavigate }) {
+export default function TodayPanel({ state, reminders, remindersOn, onNavigate }) {
   const now = new Date();
   const todayKey = getTodayKey(now);
   const todayTasks = state.tasks.filter((t) => isTaskForToday(t, todayKey));
@@ -33,8 +32,6 @@ export default function TodayPanel({ state, reminders, remindersOn, onAddWater, 
 
   const upcoming = reminders.filter((r) => r.at >= now.getTime()).slice(0, 5);
   const nextPrayer = state.modules.prayers ? getNextPrayer(state.prayers, now) : null;
-  const water = state.water;
-  const drank = water.log?.[todayKey] || 0;
 
   return (
     <div className="space-y-4">
@@ -132,32 +129,13 @@ export default function TodayPanel({ state, reminders, remindersOn, onAddWater, 
         </button>
       )}
 
-      {state.modules.water && (
-        <div className="flex items-center gap-3 rounded-3xl border border-cyan-500/30 bg-cyan-500/10 p-4 shadow-lg">
-          <Droplets className="h-5 w-5 text-cyan-500" />
-          <button onClick={() => onNavigate('water')} className="flex-1 text-left cursor-pointer">
-            <div className="text-xs text-slate-500 dark:text-cyan-100/70">Suv balansi</div>
-            <div className="font-mono-num text-sm font-bold text-slate-900 dark:text-cyan-100">
-              {drank}/{water.goal} stakan
-            </div>
-          </button>
-          <button
-            onClick={() => onAddWater(1)}
-            className="flex h-9 w-9 items-center justify-center rounded-xl bg-cyan-500 text-slate-950 hover:bg-cyan-400 cursor-pointer"
-            aria-label="Bir stakan qo'shish"
-          >
-            <Plus className="h-4 w-4" />
-          </button>
-        </div>
-      )}
-
-      {!state.modules.prayers && !state.modules.water && (
+      {!state.modules.prayers && (
         <button
           onClick={() => onNavigate('settings')}
           className="w-full rounded-3xl border border-dashed border-slate-300 dark:border-slate-700 p-4 text-left text-xs text-slate-500 dark:text-slate-400 hover:border-emerald-500/50 cursor-pointer"
         >
           <Sparkles className="mb-1 h-4 w-4 text-emerald-500" />
-          Namoz vaqtlari, suv balansi, xarajatlar daftari kabi qo‘shimcha imkoniyatlarni Sozlamalardan
+          Namoz vaqtlari, xarajatlar daftari kabi qo‘shimcha imkoniyatlarni Sozlamalardan
           yoqishingiz mumkin.
         </button>
       )}

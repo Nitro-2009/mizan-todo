@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { Play, Pause, RotateCcw, CheckCircle2, X, Flame, Volume2, VolumeX } from 'lucide-react';
+import { Play, Pause, RotateCcw, CheckCircle2, X, Flame, Volume2, VolumeX, FolderOpen } from 'lucide-react';
 import { playSoftSuccess } from '../utils/sound';
 import {
   SOUNDSCAPES,
   SOUNDSCAPE_BY_CATEGORY,
   applyMusicPrefs,
+  loadOwnMusic,
   pauseFocusMusic,
   readMusicPrefs,
   resumeFocusMusic,
   saveMusicPrefs,
+  saveOwnMusic,
   startFocusMusic,
   stopFocusMusic,
 } from '../utils/focusMusic';
@@ -28,6 +30,35 @@ export default function FocusTimer({ task, onClose, onCompleteTask, onLogMinutes
   const loggedRef = useRef(false);
   const [scape, setScape] = useState(() => SOUNDSCAPE_BY_CATEGORY[task?.category] || 'noise');
   const [prefs, setPrefs] = useState(readMusicPrefs);
+  const [ownName, setOwnName] = useState('');
+  const fileRef = useRef(null);
+
+  useEffect(() => {
+    loadOwnMusic().then((rec) => rec?.name && setOwnName(rec.name));
+  }, []);
+
+  const pickScape = (id) => {
+    if (id === 'own' && !ownName) {
+      fileRef.current?.click();
+      return;
+    }
+    setScape(id);
+  };
+
+  const onOwnFile = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    await saveOwnMusic(file);
+    setOwnName(file.name);
+    if (scape === 'own') {
+      // fayl almashtirildi — qayta boshlaymiz
+      stopFocusMusic(0.8);
+      startFocusMusic('own');
+    } else {
+      setScape('own'); // effekt musiqani o'zi boshlaydi
+    }
+  };
 
   // Sokin musiqa: fokus boshlanganda yoqiladi, pauzada to'xtaydi, sessiya tugaganda so'nadi
   useEffect(() => {
@@ -171,7 +202,7 @@ export default function FocusTimer({ task, onClose, onCompleteTask, onLogMinutes
           {SOUNDSCAPES.map((s) => (
             <button
               key={s.id}
-              onClick={() => setScape(s.id)}
+              onClick={() => pickScape(s.id)}
               title={`${s.label} — ${s.hint}`}
               aria-label={s.label}
               className={`flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-semibold transition cursor-pointer ${
@@ -185,6 +216,16 @@ export default function FocusTimer({ task, onClose, onCompleteTask, onLogMinutes
             </button>
           ))}
         </div>
+        {scape === 'own' && (
+          <button
+            onClick={() => fileRef.current?.click()}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-800/80 text-slate-300 hover:text-white cursor-pointer"
+            title="Boshqa musiqa tanlash"
+          >
+            <FolderOpen className="h-4 w-4" />
+          </button>
+        )}
+        <input ref={fileRef} type="file" accept="audio/*" onChange={onOwnFile} className="hidden" />
         <button
           onClick={() => updatePrefs({ muted: !prefs.muted })}
           className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-800/80 text-slate-300 hover:text-white cursor-pointer"
@@ -210,7 +251,7 @@ export default function FocusTimer({ task, onClose, onCompleteTask, onLogMinutes
             <span key={i} className="focus-eq w-[3px] rounded-full bg-emerald-400/70" style={{ animationDelay: `${i * 0.15}s` }} />
           ))}
           <span className="ml-1.5 text-[10px] text-slate-400">
-            {SOUNDSCAPES.find((s) => s.id === scape)?.hint}
+            {scape === 'own' && ownName ? ownName : SOUNDSCAPES.find((s) => s.id === scape)?.hint}
           </span>
         </div>
       )}

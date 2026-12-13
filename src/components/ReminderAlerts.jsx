@@ -1,10 +1,9 @@
-import { AlarmClockPlus, BellRing, CheckCircle2, Droplets, MoonStar, Play, Sun, X } from 'lucide-react';
+import { AlarmClockPlus, BellRing, CheckCircle2, MoonStar, Play, Sun, X } from 'lucide-react';
 
 const KIND_STYLE = {
   task: { icon: BellRing, box: 'border-emerald-500/50 bg-emerald-500/15', dot: 'bg-emerald-500' },
   prayer: { icon: MoonStar, box: 'border-amber-500/50 bg-amber-500/15', dot: 'bg-amber-500' },
   'prayer-pre': { icon: MoonStar, box: 'border-amber-500/40 bg-amber-500/10', dot: 'bg-amber-400' },
-  water: { icon: Droplets, box: 'border-cyan-500/50 bg-cyan-500/15', dot: 'bg-cyan-500' },
   digest: { icon: Sun, box: 'border-sky-500/40 bg-sky-500/10', dot: 'bg-sky-500' },
 };
 
@@ -52,13 +51,13 @@ export default function ReminderAlerts({ alerts, onDismiss, onDone, onFocus, onS
                   <Play className="h-3.5 w-3.5" /> Fokus
                 </button>
               )}
-              {['task', 'prayer', 'water'].includes(a.kind) && (
+              {['task', 'prayer'].includes(a.kind) && (
                 <button
                   onClick={() => onDone(a)}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-emerald-400 cursor-pointer"
                 >
-                  {a.kind === 'water' ? <Droplets className="h-3.5 w-3.5" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
-                  {a.kind === 'prayer' ? 'O‘qildi' : a.kind === 'water' ? 'Ichdim' : 'Bajarildi'}
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  {a.kind === 'prayer' ? 'O‘qildi' : 'Bajarildi'}
                 </button>
               )}
               <button

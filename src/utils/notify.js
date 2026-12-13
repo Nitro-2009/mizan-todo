@@ -23,7 +23,6 @@ const base = () => import.meta.env.BASE_URL || './';
 export function reminderActions(kind) {
   if (kind === 'task') return [{ action: 'done', title: '✅ Bajarildi' }];
   if (kind === 'prayer') return [{ action: 'done', title: '✅ O‘qildi' }];
-  if (kind === 'water') return [{ action: 'done', title: '💧 Ichdim' }];
   return [];
 }
 

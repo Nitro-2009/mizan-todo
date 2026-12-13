@@ -161,12 +161,6 @@ export const MODULES = [
     description: 'Vazifalar (va namozlar) soat bo‘yicha bitta xronologik tasmada.',
   },
   {
-    id: 'water',
-    label: 'Suv balansi',
-    short: 'Suv',
-    description: 'Kunlik suv ichish maqsadi va har bir necha soatda eslatma.',
-  },
-  {
     id: 'expenses',
     label: 'Xarajatlar daftari',
     short: 'Xarajat',
@@ -183,7 +177,6 @@ export const MODULES = [
 export const DEFAULT_MODULES = {
   prayers: false,
   timeline: false,
-  water: false,
   expenses: false,
   stats: false,
 };

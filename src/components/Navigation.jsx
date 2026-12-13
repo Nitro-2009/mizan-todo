@@ -3,7 +3,6 @@ import {
   Bell,
   BellOff,
   Clock,
-  Droplets,
   ListTodo,
   Menu,
   Moon,
@@ -23,7 +22,6 @@ export const VIEW_META = {
   tasks: { label: 'Vazifalar', short: 'Vazifalar', icon: ListTodo, accent: 'text-emerald-500' },
   prayers: { label: 'Namoz vaqtlari', short: 'Namoz', icon: MoonStar, accent: 'text-amber-500' },
   timeline: { label: 'Kun jadvali', short: 'Jadval', icon: Clock, accent: 'text-sky-500' },
-  water: { label: 'Suv balansi', short: 'Suv', icon: Droplets, accent: 'text-cyan-500' },
   expenses: { label: 'Xarajatlar', short: 'Xarajat', icon: Wallet, accent: 'text-violet-500' },
   stats: { label: 'Statistika', short: 'Statistika', icon: BarChart3, accent: 'text-orange-500' },
   settings: { label: 'Sozlamalar', short: 'Menyu', icon: Settings, accent: 'text-slate-500' },
@@ -128,7 +126,7 @@ export function Sidebar({
           </button>
           {views.length === 1 && (
             <p className="px-3.5 pt-2 text-[11px] leading-relaxed text-slate-400">
-              Namoz vaqtlari, suv balansi, xarajatlar va boshqa imkoniyatlarni Sozlamalardan yoqing.
+              Namoz vaqtlari, xarajatlar va boshqa imkoniyatlarni Sozlamalardan yoqing.
             </p>
           )}
         </div>

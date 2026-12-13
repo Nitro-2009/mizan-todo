@@ -83,13 +83,23 @@ export function playTaskChime() {
 }
 
 /**
- * Suv ichish eslatmasi uchun yengil "tomchi" ovozi
+ * Kunning barcha namozlari ado etilganda — tantanali, ammo mayin qo'ng'iroqli kuy
+ * (oddiy namoz ohangidan farqli: uzunroq, ko'tariluvchi va aks-sadoli)
  */
-export function playWaterDrop() {
+export function playAllPrayersDone() {
   const ctx = getAudioContext();
   if (!ctx) return false;
   const now = ctx.currentTime;
-  playTone(ctx, 880, now, 0.18, 0.12, 'sine');
-  playTone(ctx, 1320, now + 0.08, 0.25, 0.08, 'sine');
+  // D – F# – A – D – F# – A (yuqoriga ko'tariluvchi arpedjio), so'ng yumshoq akkord
+  const run = [293.66, 369.99, 440.0, 587.33, 739.99, 880.0];
+  run.forEach((f, i) => {
+    const t = now + i * 0.18;
+    playTone(ctx, f, t, 1.6, 0.12, 'sine');
+    playTone(ctx, f * 2, t, 0.9, 0.025, 'triangle');
+    // aks-sado
+    playTone(ctx, f, t + 0.45, 1.2, 0.035, 'sine');
+  });
+  const chordAt = now + run.length * 0.18 + 0.25;
+  [293.66, 440.0, 587.33, 739.99].forEach((f) => playTone(ctx, f, chordAt, 3.2, 0.07, 'sine'));
   return true;
 }

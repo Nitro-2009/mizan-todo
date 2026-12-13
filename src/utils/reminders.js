@@ -9,11 +9,6 @@ function atTime(dateKey, minutes) {
   return d.getTime();
 }
 
-function hhmm(minutes) {
-  const m = ((minutes % 1440) + 1440) % 1440;
-  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
-}
-
 /**
  * Ilova holatidan kelgusi eslatmalar ro'yxatini tuzadi.
  * Har bir eslatma: { id, at (ms), kind, refId, title, body, url, tag }
@@ -96,34 +91,7 @@ export function buildReminders(state, { now = new Date(), horizonDays = HORIZON_
     }
   }
 
-  // 3) Suv ichish
-  const water = state.water || {};
-  if (state.modules?.water && water.remind) {
-    const start = toMinutes(water.start) ?? 8 * 60;
-    const end = toMinutes(water.end) ?? 22 * 60;
-    const step = Math.max(30, (Number(water.intervalHours) || 2) * 60);
-    for (const dateKey of dayKeys) {
-      const drank = water.log?.[dateKey] || 0;
-      if (drank >= (water.goal || 8)) continue;
-      for (let m = start + step; m <= end; m += step) {
-        push({
-          id: `water:${dateKey}:${hhmm(m)}`,
-          at: atTime(dateKey, m),
-          kind: 'water',
-          refId: 'water',
-          title: '💧 Suv ichish vaqti',
-          body:
-            dateKey === todayKey
-              ? `Bugun ${drank}/${water.goal || 8} stakan. Bir stakan suv iching!`
-              : 'Bir stakan suv ichishni unutmang.',
-          url: './?open=water',
-          tag: 'mizan-water',
-        });
-      }
-    }
-  }
-
-  // 4) Ertalabki kun rejasi (digest)
+  // 3) Ertalabki kun rejasi (digest)
   const digest = state.digest || {};
   const digestMins = toMinutes(digest.time);
   if (digest.enabled && digestMins !== null) {

@@ -88,7 +88,6 @@ self.addEventListener('fetch', (event) => {
 function actionsFor(kind) {
   if (kind === 'task') return [{ action: 'done', title: '✅ Bajarildi' }];
   if (kind === 'prayer') return [{ action: 'done', title: '✅ O‘qildi' }];
-  if (kind === 'water') return [{ action: 'done', title: '💧 Ichdim' }];
   return [];
 }
 
