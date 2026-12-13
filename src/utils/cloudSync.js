@@ -24,10 +24,16 @@ export async function fetchCloudState(userId) {
 export async function saveCloudState(userId, state) {
   if (!supabase || !userId) return false;
 
+  // To'liq karta raqami bulutga yuborilmaydi — faqat oxirgi 4 raqam
+  const safeState = {
+    ...state,
+    cards: (state.cards || []).map(({ number: _number, ...card }) => card),
+  };
+
   const { error } = await supabase.from('mizan_user_states').upsert(
     {
       user_id: userId,
-      state,
+      state: safeState,
       updated_at: new Date().toISOString(),
     },
     { onConflict: 'user_id' }

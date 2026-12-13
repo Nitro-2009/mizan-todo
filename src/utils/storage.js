@@ -181,11 +181,18 @@ export function normalizeState(raw, today = getTodayKey()) {
     digest: { ...base.digest, ...(raw.digest || {}) },
     water: { ...base.water, ...water, log: { ...(water.log || {}) } },
     expenses: Array.isArray(raw.expenses) ? raw.expenses : [],
-    // Kartalar: xavfsizlik uchun faqat oxirgi 4 raqam saqlanadi (to'liq raqam / CVV hech qachon)
+    // Kartalar: to'liq raqam faqat shu qurilmada saqlanadi (bulutga yuborilmaydi), CVV hech qachon
     cards: Array.isArray(raw.cards)
       ? raw.cards
           .filter((c) => c && c.id)
-          .map((c) => ({ ...c, last4: String(c.last4 || '').replace(/\D/g, '').slice(-4) }))
+          .map((c) => {
+            const number = String(c.number || '').replace(/\D/g, '').slice(0, 19);
+            return {
+              ...c,
+              number,
+              last4: number ? number.slice(-4) : String(c.last4 || '').replace(/\D/g, '').slice(-4),
+            };
+          })
       : [],
     expenseBudget: Math.max(0, Number(raw.expenseBudget) || 0),
     // "Keyinroq eslat" — bir martalik eslatmalar (1 kundan eskisi tashlanadi)

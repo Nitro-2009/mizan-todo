@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { ShieldCheck, X } from 'lucide-react';
-import BankCard, { CARD_SYSTEMS, CARD_THEMES } from './BankCard';
+import { Eye, EyeOff, ShieldCheck, X } from 'lucide-react';
+import BankCard, { CARD_SYSTEMS, CARD_THEMES, detectCardSystem, formatCardNumber, luhnValid } from './BankCard';
 
 const inputCls =
   'w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 px-3.5 py-2.5 text-sm text-slate-900 dark:text-white outline-none focus:border-violet-500';
@@ -18,6 +18,7 @@ export default function CardModal({ open, initial, defaultHolder, onSave, onClos
         name: '',
         bank: '',
         system: 'uzcard',
+        number: '',
         last4: '',
         holder: (defaultHolder || '').toUpperCase(),
         expiry: '',
@@ -25,11 +26,21 @@ export default function CardModal({ open, initial, defaultHolder, onSave, onClos
         balance: null,
       }
   );
+  const [hidden, setHidden] = useState(false);
   const [balanceText, setBalanceText] = useState(initial?.balance != null ? String(initial.balance) : '');
 
   if (!open) return null;
   const set = (patch) => setDraft((d) => ({ ...d, ...patch }));
-  const valid = draft.last4.length === 4;
+  const digits = draft.number || '';
+  // eski kartalarda faqat oxirgi 4 raqam bo'lishi mumkin — ularni ham saqlashga ruxsat
+  const valid = digits.length >= 13 || (!digits && draft.last4?.length === 4);
+  const suspicious = digits.length >= 13 && !luhnValid(digits);
+
+  const onNumber = (value) => {
+    const d = value.replace(/\D/g, '').slice(0, 19);
+    const system = detectCardSystem(d);
+    set({ number: d, last4: d.slice(-4), ...(system ? { system } : {}) });
+  };
 
   const submit = (e) => {
     e.preventDefault();
@@ -63,7 +74,7 @@ export default function CardModal({ open, initial, defaultHolder, onSave, onClos
           </button>
         </div>
 
-        <BankCard card={draft} flippable={false} className="mx-auto max-w-[340px]" />
+        <BankCard card={draft} flippable={false} reveal={!hidden && Boolean(digits)} className="mx-auto max-w-[340px]" />
 
         <div className="mt-5 space-y-3">
           <div className="grid grid-cols-2 gap-2">
@@ -86,24 +97,40 @@ export default function CardModal({ open, initial, defaultHolder, onSave, onClos
             ))}
           </div>
 
-          <div className="grid grid-cols-[1fr_auto] gap-2">
-            <input
-              value={draft.last4}
-              onChange={(e) => set({ last4: e.target.value.replace(/\D/g, '').slice(-4) })}
-              inputMode="numeric"
-              autoComplete="off"
-              placeholder="Oxirgi 4 raqam"
-              className={`${inputCls} font-mono-num tracking-[0.3em]`}
-            />
+          <div className="grid grid-cols-[1fr_6.5rem] gap-2">
+            <div className="relative">
+              <input
+                value={formatCardNumber(digits)}
+                onChange={(e) => onNumber(e.target.value)}
+                inputMode="numeric"
+                autoComplete="off"
+                placeholder={draft.last4 && !digits ? `•••• •••• •••• ${draft.last4}` : 'Karta raqami'}
+                className={`${inputCls} font-mono-num pr-10 tracking-wider`}
+                style={{ WebkitTextSecurity: hidden ? 'disc' : 'none' }}
+                aria-label="Karta raqami"
+              />
+              <button
+                type="button"
+                onClick={() => setHidden((h) => !h)}
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                aria-label={hidden ? 'Raqamni ko‘rsatish' : 'Raqamni yashirish'}
+              >
+                {hidden ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
+              </button>
+            </div>
             <input
               value={draft.expiry}
               onChange={(e) => set({ expiry: formatExpiry(e.target.value) })}
               inputMode="numeric"
               autoComplete="off"
               placeholder="OO/YY"
-              className={`${inputCls} font-mono-num w-24`}
+              className={`${inputCls} font-mono-num text-center`}
             />
           </div>
+
+          {suspicious && (
+            <p className="-mt-1 text-xs text-amber-500">Raqamni tekshiring — terishda xato bo‘lishi mumkin.</p>
+          )}
 
           <input
             value={draft.holder}
@@ -140,8 +167,8 @@ export default function CardModal({ open, initial, defaultHolder, onSave, onClos
 
           <p className="flex items-start gap-2 rounded-2xl bg-emerald-500/10 p-3 text-xs text-emerald-700 dark:text-emerald-300">
             <ShieldCheck className="h-4 w-4 shrink-0" />
-            Xavfsizlik uchun faqat oxirgi 4 raqam saqlanadi. To‘liq karta raqami, CVV yoki SMS kodni hech qachon
-            so‘ramaymiz — hech kimga bermang.
+            To‘liq raqam faqat shu qurilmada saqlanadi va bulutga yuborilmaydi. Kartada u yashirin turadi — “ko‘z”
+            belgisi bilan ko‘rasiz. CVV va SMS kodni hech qachon so‘ramaymiz — hech kimga bermang.
           </p>
         </div>
 

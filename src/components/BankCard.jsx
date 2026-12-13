@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { Nfc, Pencil, Trash2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Check, Copy, Eye, EyeOff, Nfc, Pencil, Trash2 } from 'lucide-react';
 
 export const CARD_THEMES = [
   { id: 'emerald', label: 'Zumrad', bg: 'linear-gradient(135deg,#022c22 0%,#047857 45%,#34d399 100%)', glow: '#10b981' },
@@ -18,6 +18,34 @@ export const CARD_SYSTEMS = [
   { id: 'mastercard', label: 'Mastercard' },
   { id: 'other', label: 'Boshqa' },
 ];
+
+/** 8600123412341234 → "8600 1234 1234 1234" */
+export const formatCardNumber = (digits) => (digits || '').replace(/(.{4})/g, '$1 ').trim();
+
+/** Raqam boshidan to'lov tizimini aniqlash */
+export function detectCardSystem(digits) {
+  const d = digits || '';
+  if (/^8600|^5614/.test(d)) return 'uzcard';
+  if (/^9860/.test(d)) return 'humo';
+  if (/^4/.test(d)) return 'visa';
+  if (/^5[1-5]|^2(2[2-9]|[3-6]\d|7[01]|720)/.test(d)) return 'mastercard';
+  return null;
+}
+
+/** Luhn tekshiruvi — xato terilgan raqamni aniqlash uchun */
+export function luhnValid(digits) {
+  if (!/^\d{13,19}$/.test(digits || '')) return false;
+  let sum = 0;
+  for (let i = 0; i < digits.length; i++) {
+    let n = Number(digits[digits.length - 1 - i]);
+    if (i % 2 === 1) {
+      n *= 2;
+      if (n > 9) n -= 9;
+    }
+    sum += n;
+  }
+  return sum % 10 === 0;
+}
 
 export const cardTheme = (id) => CARD_THEMES.find((t) => t.id === id) || CARD_THEMES[0];
 
@@ -57,9 +85,32 @@ export default function BankCard({
   onDelete,
   flippable = true,
   selected = false,
+  reveal = false,
   className = '',
   style,
 }) {
+  const [shown, setShown] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const digits = card.number || '';
+
+  // Ko'rsatilgan raqam 15 soniyadan keyin avtomatik yashiriladi
+  useEffect(() => {
+    if (!shown) return undefined;
+    const t = setTimeout(() => setShown(false), 15000);
+    return () => clearTimeout(t);
+  }, [shown]);
+
+  const copyNumber = async (e) => {
+    e.stopPropagation();
+    try {
+      await navigator.clipboard.writeText(digits);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // clipboard ruxsati yo'q
+    }
+  };
+
   const ref = useRef(null);
   const [flipped, setFlipped] = useState(false);
   const [tilt, setTilt] = useState({ x: 0, y: 0, mx: 50, my: 50 });
@@ -121,8 +172,45 @@ export default function BankCard({
               <Nfc className="h-6 w-6 text-white/80" />
             </div>
 
-            <div className="font-mono-num text-[15px] sm:text-lg font-semibold tracking-[0.18em] drop-shadow">
-              •••• •••• •••• {last4}
+            <div className="flex items-center gap-2">
+              <div
+                className={`font-mono-num min-w-0 flex-1 truncate font-semibold drop-shadow ${
+                  reveal || (shown && digits)
+                    ? 'text-[13px] sm:text-[15px] tracking-[0.06em]'
+                    : 'text-[15px] sm:text-lg tracking-[0.14em]'
+                }`}
+              >
+                {reveal
+                  ? formatCardNumber(digits.padEnd(16, '•'))
+                  : shown && digits
+                    ? formatCardNumber(digits)
+                    : `•••• •••• •••• ${last4}`}
+              </div>
+              {!reveal && digits && (
+                <span className="flex shrink-0 gap-1">
+                  {shown && (
+                    <button
+                      onClick={copyNumber}
+                      className="rounded-lg bg-black/20 p-1.5 hover:bg-black/35 cursor-pointer"
+                      aria-label="Raqamni nusxalash"
+                      title="Nusxalash"
+                    >
+                      {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                    </button>
+                  )}
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setShown((v) => !v);
+                    }}
+                    className="rounded-lg bg-black/20 p-1.5 hover:bg-black/35 cursor-pointer"
+                    aria-label={shown ? 'Raqamni yashirish' : 'Raqamni ko‘rsatish'}
+                    title={shown ? 'Yashirish' : 'Ko‘rsatish'}
+                  >
+                    {shown ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                  </button>
+                </span>
+              )}
             </div>
 
             <div className="flex items-end justify-between gap-2 text-[10px] uppercase tracking-wider">

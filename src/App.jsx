@@ -211,7 +211,16 @@ export default function App() {
         const cloud = await fetchCloudState(user.id);
         if (cloud) {
           skipCloudSaveRef.current = true;
-          setState((prev) => ({ ...cloud, onboarded: cloud.onboarded || prev.onboarded, userName: cloud.userName || prev.userName }));
+          setState((prev) => ({
+            ...cloud,
+            onboarded: cloud.onboarded || prev.onboarded,
+            userName: cloud.userName || prev.userName,
+            // to'liq karta raqamlari faqat qurilmada — bulutdagi kartalarga qayta qo'shamiz
+            cards: (cloud.cards || []).map((c) => ({
+              ...c,
+              number: c.number || prev.cards?.find((x) => x.id === c.id)?.number || '',
+            })),
+          }));
         } else {
           await saveCloudState(user.id, stateRef.current);
         }
