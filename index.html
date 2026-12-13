@@ -17,8 +17,47 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <title>Mizan</title>
+    <style>
+      #splash{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:#070b14;transition:opacity .45s ease,transform .45s ease}
+      #splash.out{opacity:0;transform:scale(1.06);pointer-events:none}
+      #splash .sp-box{position:relative;width:min(60vw,290px);aspect-ratio:1}
+      #splash svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+      #splash .sp-glow{position:absolute;inset:-35%;border-radius:50%;background:radial-gradient(circle,rgba(52,211,153,.22),rgba(251,191,36,.08) 45%,transparent 70%);animation:sp-glow 2.4s ease-in-out infinite}
+      #splash .sp-ring,#splash .sp-min,#splash .sp-hour,#splash .sp-dot{transform-box:view-box;transform-origin:256px 256px}
+      #splash .sp-ring{animation:sp-ring 1.25s cubic-bezier(.65,0,.35,1) both,sp-ring-idle 3s linear 1.25s infinite}
+      #splash .sp-min{animation:sp-min 1.25s cubic-bezier(.33,0,.2,1) both}
+      #splash .sp-hour{animation:sp-hour 1.25s cubic-bezier(.33,0,.2,1) both}
+      #splash .sp-dot{animation:sp-dot .5s ease-out 1.05s both}
+      #splash .sp-name{position:absolute;left:-60%;right:-60%;white-space:nowrap;top:calc(100% + 26px);text-align:center;font:700 26px/1 'Plus Jakarta Sans',system-ui,sans-serif;letter-spacing:.32em;padding-left:.32em;color:#e2e8f0;animation:sp-name .7s ease-out .55s both}
+      #splash .sp-name small{display:block;margin-top:10px;font-size:11px;font-weight:600;letter-spacing:.22em;color:#34d399;opacity:.8}
+      @keyframes sp-ring{from{transform:rotate(-270deg) scale(.9)}to{transform:rotate(0) scale(1)}}
+      @keyframes sp-ring-idle{to{transform:rotate(360deg)}}
+      @keyframes sp-min{from{transform:rotate(-720deg)}to{transform:rotate(0)}}
+      @keyframes sp-hour{from{transform:rotate(-180deg)}to{transform:rotate(0)}}
+      @keyframes sp-dot{0%{transform:scale(1)}45%{transform:scale(1.7)}100%{transform:scale(1)}}
+      @keyframes sp-glow{0%,100%{opacity:.55;transform:scale(.92)}50%{opacity:1;transform:scale(1.05)}}
+      @keyframes sp-name{from{opacity:0;transform:translateY(10px);letter-spacing:.6em}to{opacity:1;transform:none}}
+      @media (prefers-reduced-motion:reduce){#splash *{animation:none!important}}
+    </style>
   </head>
   <body class="antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
+    <div id="splash" aria-hidden="true">
+      <div class="sp-box">
+        <div class="sp-glow"></div>
+        <svg viewBox="0 0 512 512" fill="none">
+          <defs>
+            <linearGradient id="sp-acc" x1="120" y1="120" x2="392" y2="392" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#34d399" /><stop offset="100%" stop-color="#fbbf24" />
+            </linearGradient>
+          </defs>
+          <circle class="sp-ring" cx="256" cy="256" r="144" stroke="url(#sp-acc)" stroke-width="24" stroke-dasharray="680 120" stroke-linecap="round" />
+          <line class="sp-min" x1="256" y1="256" x2="256" y2="156" stroke="#f8fafc" stroke-width="24" stroke-linecap="round" />
+          <line class="sp-hour" x1="256" y1="256" x2="324" y2="296" stroke="#f8fafc" stroke-width="24" stroke-linecap="round" />
+          <circle class="sp-dot" cx="256" cy="256" r="16" fill="#fbbf24" />
+        </svg>
+        <div class="sp-name">MIZAN<small>VAQTINGIZ — MUVOZANATDA</small></div>
+      </div>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

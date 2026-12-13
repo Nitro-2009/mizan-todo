@@ -31,3 +31,14 @@ createRoot(document.getElementById('root')).render(
     <App />
   </StrictMode>
 );
+
+// Ochilish animatsiyasi: soat aylanib bo'lgach (kamida ~1.6 s) silliq yo'qoladi
+const splash = document.getElementById('splash');
+if (splash) {
+  const MIN_MS = 1600;
+  const hide = () => {
+    splash.classList.add('out');
+    setTimeout(() => splash.remove(), 500);
+  };
+  requestAnimationFrame(() => setTimeout(hide, Math.max(0, MIN_MS - performance.now())));
+}
