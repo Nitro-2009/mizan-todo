@@ -165,3 +165,54 @@
 @media (prefers-reduced-motion: reduce) {
   .prayers-ring, .prayers-burst { animation: none; opacity: 0; }
 }
+
+/* ---------- Quyosh yo'li (namoz bo'limi) ---------- */
+.sunpath .sun-body {
+  transition: transform 1.6s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.sunpath .sun-rays {
+  animation: sun-spin 14s linear infinite;
+}
+.sunpath .sun-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: sun-pulse 3.2s ease-in-out infinite;
+}
+.sunpath .sun-ping {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: sun-ping 1.8s ease-out infinite;
+}
+.sunpath .sun-star {
+  animation: sun-twinkle 2.6s ease-in-out infinite;
+}
+.sunpath .sun-path-draw {
+  stroke-dasharray: 700;
+  stroke-dashoffset: 700;
+  animation: sun-draw 1.6s ease-out forwards;
+}
+@keyframes sun-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes sun-pulse {
+  0%, 100% { transform: scale(0.9); opacity: 0.8; }
+  50% { transform: scale(1.12); opacity: 1; }
+}
+@keyframes sun-ping {
+  0% { transform: scale(0.6); opacity: 0.9; }
+  100% { transform: scale(1.9); opacity: 0; }
+}
+@keyframes sun-twinkle {
+  0%, 100% { opacity: 0.25; }
+  50% { opacity: 1; }
+}
+@keyframes sun-draw {
+  to { stroke-dashoffset: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sunpath .sun-body { transition: none; }
+  .sunpath .sun-rays, .sunpath .sun-pulse, .sunpath .sun-ping, .sunpath .sun-star { animation: none; }
+  .sunpath .sun-path-draw { animation: none; stroke-dashoffset: 0; }
+}

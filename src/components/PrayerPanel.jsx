@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { getNextPrayer } from '../utils/storage';
+import SunPath from './SunPath';
 
 const PRE_REMINDER_OPTIONS = [
   { value: 0, label: 'O‘z vaqtida' },
@@ -21,6 +22,7 @@ const PRE_REMINDER_OPTIONS = [
 
 export default function PrayerPanel({
   prayers,
+  sunrise,
   syncError,
   preReminderMinutes,
   onChangePreReminder,
@@ -98,6 +100,8 @@ export default function PrayerPanel({
           </button>
         </div>
       </div>
+
+      <SunPath prayers={prayers} sunrise={sunrise} />
 
       {/* Namozdan oldin eslatish */}
       <div className="mt-3.5">

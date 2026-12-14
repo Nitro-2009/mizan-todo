@@ -62,6 +62,12 @@ export function playPrayerChime() {
  * Vazifa yoki fokus tugaganda chalinadigan qisqa yoqimli ovoz
  */
 export function playSoftSuccess() {
+  // Telefonda yengil "tiq" tebranish — tabiiy ilovadek his
+  try {
+    navigator.vibrate?.([12, 40, 18]);
+  } catch {
+    // ignore
+  }
   const ctx = getAudioContext();
   if (!ctx) return;
   const now = ctx.currentTime;

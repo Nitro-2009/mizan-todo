@@ -23,6 +23,7 @@ function parseAladhanTimings(timings) {
   const clean = (val) => (val ? String(val).slice(0, 5) : '00:00');
   return {
     bomdod: clean(timings.Fajr),
+    quyosh: clean(timings.Sunrise), // quyosh chiqishi (namoz emas — quyosh yo'li uchun)
     peshin: clean(timings.Dhuhr),
     asr: clean(timings.Asr),
     shom: clean(timings.Maghrib),
@@ -62,7 +63,7 @@ async function fetchMonth(city, year, month) {
 /**
  * Bugundan boshlab kamida `daysAhead` kunlik namoz taqvimini olish.
  * Bu ilova yopiq bo'lganda ham keyingi kunlar uchun aniq eslatma rejalash imkonini beradi.
- * Natija: { 'YYYY-MM-DD': { bomdod, peshin, asr, shom, xufton } }
+ * Natija: { 'YYYY-MM-DD': { bomdod, quyosh, peshin, asr, shom, xufton } }
  */
 export async function fetchPrayerCalendar(city = 'Tashkent', daysAhead = 10) {
   const now = new Date();

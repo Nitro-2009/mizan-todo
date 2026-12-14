@@ -298,7 +298,8 @@ export default function App() {
     if (!state.modules.prayers) return;
     const today = getTodayKey();
     const cal = state.prayerCalendar;
-    const fresh = state.lastPrayerSyncDate === today && cal?.city === state.city && cal?.days?.[today];
+    const fresh =
+      state.lastPrayerSyncDate === today && cal?.city === state.city && cal?.days?.[today]?.quyosh;
     if (fresh) return;
     syncPrayerTimes(state.city, { silent: true });
   }, [state.modules.prayers, state.lastPrayerSyncDate, state.city, state.prayerCalendar, syncPrayerTimes]);
@@ -857,6 +858,7 @@ export default function App() {
       <div className="mx-auto max-w-2xl">
         <PrayerPanel
           prayers={state.prayers}
+          sunrise={state.prayerCalendar?.days?.[getTodayKey()]?.quyosh}
           syncError={syncError}
           preReminderMinutes={state.preReminderMinutes}
           onChangePreReminder={(mins) => setState((prev) => ({ ...prev, preReminderMinutes: mins }))}
