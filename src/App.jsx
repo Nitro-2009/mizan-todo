@@ -383,15 +383,36 @@ export default function App() {
 
   // Eslatmalar ro'yxati o'zgarganda serverga yuborish (debounce)
   const pushKey = useMemo(() => reminders.map((r) => `${r.id}@${r.at}`).join('|'), [reminders]);
+  const pushListRef = useRef([]);
+  useEffect(() => {
+    pushListRef.current = remindersEnabled ? reminders : [];
+  }, [reminders, remindersEnabled]);
+
   useEffect(() => {
     if (pushStatus !== 'on') return;
-    const list = remindersEnabled ? reminders : [];
     const timer = setTimeout(() => {
-      syncPushReminders(list).catch(() => setPushStatus('error'));
-    }, 2500);
+      syncPushReminders(pushListRef.current).catch(() => setPushStatus('error'));
+    }, 600);
     return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pushKey, pushStatus, remindersEnabled]);
+
+  // Ilova yopilayotganda / fonga o'tganda — kutmasdan darhol yuborish
+  // (vazifa qo'shib, ilovani darrov yopsangiz ham eslatma serverga yetib boradi)
+  useEffect(() => {
+    if (pushStatus !== 'on') return undefined;
+    const flush = () => {
+      syncPushReminders(pushListRef.current, { keepalive: true }).catch(() => {});
+    };
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('pagehide', flush);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('pagehide', flush);
+    };
+  }, [pushStatus]);
 
   /* -------------------- Bildirishnoma amallari ("Bajarildi") -------------------- */
 

@@ -2,7 +2,7 @@
 // Eslatmalar jadvali Supabase'dagi "mizan-push" Edge Function'ga yuboriladi,
 // server har daqiqada vaqti kelganlarini qurilmaga push qilib yuboradi.
 
-import { isCloudConfigured, supabase } from '../lib/supabase';
+import { isCloudConfigured, supabase, supabaseAnonKey, supabaseUrl } from '../lib/supabase';
 
 // Ochiq kalit (public) — maxfiy emas
 const VAPID_PUBLIC_KEY =
@@ -81,11 +81,15 @@ export async function enablePush() {
     });
   }
   setPushWanted(true);
+  cachedSub = null;
+  lastSyncedBody = null;
   return sub;
 }
 
 export async function disablePush() {
   setPushWanted(false);
+  cachedSub = null;
+  lastSyncedBody = null;
   const sub = await getPushSubscription();
   if (!sub) return;
   try {
@@ -98,10 +102,16 @@ export async function disablePush() {
   await sub.unsubscribe().catch(() => {});
 }
 
-/** Kelgusi eslatmalar ro'yxatini serverga yuborish (eskisi o'rniga) */
-export async function syncPushReminders(reminders) {
+let lastSyncedBody = null;
+let cachedSub = null;
+
+/**
+ * Kelgusi eslatmalar ro'yxatini serverga yuborish (eskisi o'rniga).
+ * keepalive: ilova yopilayotganda — brauzer so'rovni sahifa yopilgandan keyin ham oxiriga yetkazadi.
+ */
+export async function syncPushReminders(reminders, { keepalive = false } = {}) {
   if (!pushConfigured || !supabase || !isPushWanted()) return false;
-  const sub = await getPushSubscription();
+  const sub = cachedSub || (cachedSub = await getPushSubscription());
   if (!sub) return false;
 
   const payload = reminders.slice(0, MAX_REMINDERS).map((r) => ({
@@ -119,9 +129,26 @@ export async function syncPushReminders(reminders) {
     },
   }));
 
-  const { error } = await supabase.functions.invoke('mizan-push', {
-    body: { action: 'sync', subscription: sub.toJSON(), reminders: payload },
-  });
+  const body = JSON.stringify({ action: 'sync', subscription: sub.toJSON(), reminders: payload });
+  if (body === lastSyncedBody) return true; // server allaqachon shu ro'yxatga ega
+
+  if (keepalive && body.length < 60000) {
+    const { data } = await supabase.auth.getSession();
+    const token = data?.session?.access_token || supabaseAnonKey;
+    lastSyncedBody = body;
+    await fetch(`${supabaseUrl}/functions/v1/mizan-push`, {
+      method: 'POST',
+      keepalive: true,
+      headers: { 'Content-Type': 'application/json', apikey: supabaseAnonKey, Authorization: `Bearer ${token}` },
+      body,
+    }).catch(() => {
+      lastSyncedBody = null;
+    });
+    return true;
+  }
+
+  const { error } = await supabase.functions.invoke('mizan-push', { body: JSON.parse(body) });
   if (error) throw error;
+  lastSyncedBody = body;
   return true;
 }
