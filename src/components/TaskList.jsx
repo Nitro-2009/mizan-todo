@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlarmClock,
   ArrowRightCircle,
@@ -8,6 +8,7 @@ import {
   Circle,
   Clock,
   GripVertical,
+  Mic,
   Pencil,
   Play,
   Plus,
@@ -249,6 +250,15 @@ export default function TaskList({
   const tomorrowKey = getTomorrowKey();
   const parsed = quickTitle.trim() ? parseQuickInput(quickTitle) : null;
 
+  const [listening, setListening] = useState(false);
+
+  const handleVoiceFinal = (text) => {
+    const p = parseQuickInput(text);
+    if (!p.title) return;
+    onQuickAddTask(p);
+    setQuickTitle('');
+  };
+
   const handleQuickSubmit = (e) => {
     e.preventDefault();
     if (!parsed) return;
@@ -370,9 +380,15 @@ export default function TaskList({
               type="text"
               value={quickTitle}
               onChange={(e) => setQuickTitle(e.target.value)}
-              placeholder="Tezkor: “Dars 14:30 ertaga”"
+              placeholder={listening ? 'Gapiring… masalan: “ertaga soat 3 da dars”' : 'Tezkor: “Dars 14:30 ertaga”'}
               enterKeyHint="done"
-              className="w-full min-w-0 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 pl-10 pr-4 py-3 sm:py-2.5 text-base sm:text-sm text-slate-900 dark:text-white outline-none focus:border-emerald-500"
+              className="w-full min-w-0 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 pl-10 pr-11 py-3 sm:py-2.5 text-base sm:text-sm text-slate-900 dark:text-white outline-none focus:border-emerald-500"
+            />
+            <VoiceButton
+              listening={listening}
+              setListening={setListening}
+              onInterim={setQuickTitle}
+              onFinal={handleVoiceFinal}
             />
           </div>
           <button
@@ -508,5 +524,77 @@ export default function TaskList({
         )}
       </div>
     </section>
+  );
+}
+
+const SpeechRecognitionImpl =
+  typeof window !== 'undefined' ? window.SpeechRecognition || window.webkitSpeechRecognition : null;
+
+/** Mikrofon: gapirilgan gap vazifaga aylanadi (vaqt va sana ham aniqlanadi) */
+function VoiceButton({ listening, setListening, onInterim, onFinal }) {
+  const recRef = useRef(null);
+
+  useEffect(() => () => recRef.current?.abort?.(), []);
+
+  if (!SpeechRecognitionImpl) return null;
+
+  const start = (lang = 'uz-UZ') => {
+    const rec = new SpeechRecognitionImpl();
+    rec.lang = lang;
+    rec.interimResults = true;
+    rec.maxAlternatives = 1;
+    let finalText = '';
+    rec.onresult = (e) => {
+      let interim = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const r = e.results[i];
+        if (r.isFinal) finalText += r[0].transcript;
+        else interim += r[0].transcript;
+      }
+      onInterim((finalText + interim).trim());
+    };
+    rec.onerror = (e) => {
+      // O'zbek tili qo'llanmasa — rus tilida urinib ko'ramiz
+      if (e.error === 'language-not-supported' && lang === 'uz-UZ') {
+        finalText = '';
+        setTimeout(() => start('ru-RU'), 50);
+      }
+    };
+    rec.onend = () => {
+      if (recRef.current !== rec) return;
+      setListening(false);
+      recRef.current = null;
+      if (finalText.trim()) onFinal(finalText.trim());
+    };
+    recRef.current = rec;
+    setListening(true);
+    try {
+      navigator.vibrate?.(15);
+    } catch {
+      // ignore
+    }
+    rec.start();
+  };
+
+  const toggle = () => {
+    if (recRef.current) {
+      recRef.current.stop();
+      return;
+    }
+    start();
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={toggle}
+      className={`absolute right-1.5 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-xl transition cursor-pointer ${
+        listening ? 'bg-rose-500 text-white voice-pulse' : 'text-slate-400 hover:bg-emerald-500/15 hover:text-emerald-500'
+      }`}
+      aria-label={listening ? 'To‘xtatish' : 'Ovoz bilan qo‘shish'}
+      title="Ovoz bilan qo‘shish"
+    >
+      <Mic className="h-4 w-4" />
+    </button>
   );
 }

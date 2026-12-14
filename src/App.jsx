@@ -11,7 +11,9 @@ import {
   isTaskForToday,
   loadState,
   saveState,
+  toMinutes,
 } from './utils/storage';
+import { dueBills, fmtSom, prayerStreak, ramadanInfo, sunriseMinutes, weekSummary } from './utils/insights';
 import { buildReminders } from './utils/reminders';
 import { getPermission, requestNotificationPermission, showSystemNotification } from './utils/notify';
 import {
@@ -66,6 +68,7 @@ function readInitialView() {
   const params = new URLSearchParams(window.location.search);
   const open = params.get('open');
   if (open && VIEW_META[open]) return open;
+  if (params.get('action') === 'new-expense') return 'expenses';
   if (window.location.hash === '#namoz') return 'prayers';
   return 'tasks';
 }
@@ -92,6 +95,7 @@ export default function App() {
   const [activeView, setActiveView] = useState(readInitialView);
   const [modalOpen, setModalOpen] = useState(false);
   const [carryConfirm, setCarryConfirm] = useState(0);
+  const [expenseFocusKey, setExpenseFocusKey] = useState(0);
   const [editingTask, setEditingTask] = useState(null);
   const [focusTask, setFocusTask] = useState(null);
   const [remindersEnabled, setRemindersEnabled] = useState(() => {
@@ -139,7 +143,19 @@ export default function App() {
   stateRef.current = state;
 
   const systemDark = useSystemDark();
-  const isDark = state.theme === 'dark' || (state.theme === 'system' && systemDark);
+  // "Avto": quyosh chiqqach yorug', shomdan keyin qorong'i
+  const autoDark = useMemo(() => {
+    const d = new Date();
+    const now = d.getHours() * 60 + d.getMinutes();
+    const shom = toMinutes(state.prayers.find((p) => p.id === 'shom')?.time) ?? 18 * 60;
+    return now < sunriseMinutes(state) || now >= shom;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.prayers, state.prayerCalendar, tick]);
+  const isDark =
+    state.theme === 'dark' ||
+    (state.theme === 'system' && systemDark) ||
+    (state.theme === 'auto' && autoDark);
+  const ramadan = state.modules.prayers ? ramadanInfo(state.ramadanMode) : null;
   const streak = calculateStreak(state.history, state.tasks, state.prayers);
   const views = getEnabledViews(state.modules);
   const view = activeView === 'settings' || views.includes(activeView) ? activeView : 'tasks';
@@ -169,9 +185,23 @@ export default function App() {
   // URL'dagi ?open=… va ?action=… parametrlarini tozalash (bir martalik)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.get('action') === 'new-task') {
+    const action = params.get('action');
+    if (action === 'new-task') {
       setEditingTask(null);
       setModalOpen(true);
+    } else if (action === 'new-expense') {
+      setExpenseFocusKey(Date.now());
+    } else if (action === 'focus') {
+      // Bosh ekran tugmasi: bugungi birinchi bajarilmagan vazifa bilan fokus
+      const today = getTodayKey();
+      const task =
+        stateRef.current.tasks.find((t) => !t.completed && !t.carriedOver && isTaskForToday(t, today)) || {
+          id: 'quick-focus',
+          title: 'Fokus vaqti',
+          duration: 25,
+          category: 'ish',
+        };
+      setFocusTask(task);
     }
     if (window.location.search || window.location.hash) {
       window.history.replaceState(null, '', window.location.pathname);
@@ -195,6 +225,44 @@ export default function App() {
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, []);
+
+  // Oylik to'lovlar: kuni kelganda xarajatlar daftariga avtomatik yoziladi (oyiga bir marta)
+  useEffect(() => {
+    if (!state.modules.expenses) return;
+    const due = dueBills(state.bills);
+    if (!due.length) return;
+    const today = getTodayKey();
+    const monthKey = today.slice(0, 7);
+    const items = due.map((b, i) => ({
+      id: `exp-bill-${b.id}-${monthKey}`,
+      amount: b.amount,
+      category: b.category || 'kommunal',
+      note: `${b.title} (oylik to‘lov)`,
+      date: today,
+      cardId: b.cardId || null,
+      billId: b.id,
+      createdAt: new Date(Date.now() + i).toISOString(),
+    }));
+    setState((prev) => {
+      const ids = new Set(prev.expenses.map((e) => e.id));
+      const fresh = items.filter((e) => !ids.has(e.id));
+      let cards = prev.cards;
+      for (const e of fresh) {
+        if (e.cardId) cards = cards.map((c) => (c.id === e.cardId && c.balance != null ? { ...c, balance: c.balance - e.amount } : c));
+      }
+      return {
+        ...prev,
+        expenses: [...fresh, ...prev.expenses],
+        cards,
+        bills: prev.bills.map((b) => (due.some((d) => d.id === b.id) ? { ...b, lastPaid: monthKey } : b)),
+      };
+    });
+    showToast(
+      due.length === 1
+        ? `💳 ${due[0].title}: ${fmtSom(due[0].amount)} xarajatga yozildi`
+        : `💳 ${due.length} ta oylik to‘lov xarajatga yozildi`
+    );
+  }, [state.bills, state.modules.expenses, tick, showToast]);
 
   /* ------------------------------ Bulut (Supabase) ------------------------------ */
 
@@ -426,6 +494,18 @@ export default function App() {
       });
     } else if (kind === 'prayer' || kind === 'prayer-pre') {
       setState((prev) => setPrayerDone(prev, refId, true));
+    } else if (kind === 'wrap') {
+      // Kun yakuni: bajarilmaganlarni ertaga o'tkazish
+      const today = getTodayKey();
+      const tomorrowKey = getTomorrowKey();
+      setState((prev) => ({
+        ...prev,
+        tasks: prev.tasks.map((t) =>
+          !t.completed && !t.isDaily && isTaskForToday(t, today)
+            ? { ...t, carriedOver: true, carriedOverFor: tomorrowKey }
+            : t
+        ),
+      }));
     }
     setAlerts((prev) => prev.filter((a) => !(a.refId === refId && a.kind === kind)));
   }, []);
@@ -437,7 +517,7 @@ export default function App() {
       if (msg.type === 'NOTIFICATION_ACTION') {
         if (msg.action === 'done') {
           applyNotificationAction(msg.kind, msg.refId);
-          showToast('Belgilandi ✅');
+          showToast(msg.kind === 'wrap' ? 'Vazifalar ertaga o‘tkazildi ➡️' : 'Belgilandi ✅');
         } else if (msg.url) {
           const open = new URL(msg.url).searchParams.get('open');
           if (open && VIEW_META[open]) setActiveView(open);
@@ -859,6 +939,8 @@ export default function App() {
         <PrayerPanel
           prayers={state.prayers}
           sunrise={state.prayerCalendar?.days?.[getTodayKey()]?.quyosh}
+          streak={prayerStreak(state.history, state.prayers)}
+          ramadan={ramadan}
           syncError={syncError}
           preReminderMinutes={state.preReminderMinutes}
           onChangePreReminder={(mins) => setState((prev) => ({ ...prev, preReminderMinutes: mins }))}
@@ -925,6 +1007,17 @@ export default function App() {
           }));
           showToast('Karta o‘chirildi');
         }}
+        bills={state.bills}
+        focusKey={expenseFocusKey}
+        onAddBill={(bill) => {
+          setState((prev) => ({ ...prev, bills: [...prev.bills, bill] }));
+          showToast(
+            bill.lastPaid
+              ? `“${bill.title}” qo‘shildi — keyingi oydan yoziladi`
+              : `“${bill.title}” qo‘shildi — ${bill.day}-kuni yoziladi`
+          );
+        }}
+        onDeleteBill={(id) => setState((prev) => ({ ...prev, bills: prev.bills.filter((b) => b.id !== id) }))}
         onSetBudget={(expenseBudget) => {
           setState((prev) => ({ ...prev, expenseBudget }));
           showToast(expenseBudget ? 'Oylik byudjet belgilandi 🎯' : 'Byudjet olib tashlandi');
@@ -941,6 +1034,9 @@ export default function App() {
         streak={streak}
         userName={state.userName}
         showPrayers={state.modules.prayers}
+        showExpenses={state.modules.expenses}
+        weekly={weekSummary(state)}
+        prayerStreak={state.modules.prayers ? prayerStreak(state.history, state.prayers) : 0}
       />
     );
   } else {
@@ -960,6 +1056,9 @@ export default function App() {
         onUpdateDigest={(patch) => setState((prev) => ({ ...prev, digest: { ...prev.digest, ...patch } }))}
         theme={state.theme}
         onSetTheme={(theme) => setState((prev) => ({ ...prev, theme }))}
+        ramadanMode={state.ramadanMode}
+        onSetRamadanMode={(ramadanMode) => setState((prev) => ({ ...prev, ramadanMode }))}
+        showRamadan={state.modules.prayers}
         userName={state.userName}
         onUpdateName={(userName) => {
           setState((prev) => ({ ...prev, userName }));
@@ -1013,6 +1112,7 @@ export default function App() {
             onDone={(a) => {
               if (a.kind === 'task') handleToggleTask(a.refId);
               else if (a.kind.startsWith('prayer')) handleTogglePrayer(a.refId);
+              else if (a.kind === 'wrap') handleCarryOverTasks();
               setAlerts((prev) => prev.filter((x) => x.id !== a.id));
             }}
             onSnooze={handleSnooze}

@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
-import { Banknote, CreditCard, Plus, Target, Trash2, Wallet } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Banknote, CalendarClock, CreditCard, Plus, Target, Trash2, Wallet } from 'lucide-react';
 import { EXPENSE_CATEGORIES } from '../data/defaults';
 import { getTodayKey } from '../utils/storage';
+import { billDateKey } from '../utils/insights';
 import BankCard, { cardTheme, fmtSum } from './BankCard';
 import CardModal from './CardModal';
 import ConfirmDialog from './ConfirmDialog';
@@ -19,6 +20,10 @@ export default function ExpensesView({
   onSaveCard,
   onDeleteCard,
   onSetBudget,
+  bills = [],
+  onAddBill,
+  onDeleteBill,
+  focusKey = 0,
 }) {
   const todayKey = getTodayKey();
   const monthKey = todayKey.slice(0, 7);
@@ -30,6 +35,14 @@ export default function ExpensesView({
   const [cardModal, setCardModal] = useState(null); // null | 'new' | card
   const [deleteCard, setDeleteCard] = useState(null);
   const [budgetDraft, setBudgetDraft] = useState(null);
+  const amountRef = useRef(null);
+
+  // Bosh ekrandagi "Xarajat qo'shish" tugmasi — summa maydoniga darhol fokus
+  useEffect(() => {
+    if (!focusKey) return;
+    amountRef.current?.focus();
+    amountRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [focusKey]);
 
   const todayTotal = expenses.filter((e) => e.date === todayKey).reduce((s, e) => s + e.amount, 0);
   const monthItems = expenses.filter((e) => e.date?.startsWith(monthKey));
@@ -172,6 +185,7 @@ export default function ExpensesView({
         </div>
         <div className="flex gap-2">
           <input
+            ref={amountRef}
             inputMode="decimal"
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
@@ -244,6 +258,8 @@ export default function ExpensesView({
           </button>
         </div>
       </form>
+
+      <BillsSection bills={bills} cards={cards} onAdd={onAddBill} onDelete={onDeleteBill} />
 
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
         <section className={`lg:col-span-2 ${panel} p-5`}>
@@ -336,5 +352,168 @@ export default function ExpensesView({
         onCancel={() => setDeleteCard(null)}
       />
     </div>
+  );
+}
+
+/** Oylik takrorlanuvchi to'lovlar: kuni kelganda xarajatga o'zi yoziladi */
+function BillsSection({ bills, cards, onAdd, onDelete }) {
+  const [open, setOpen] = useState(false);
+  const [title, setTitle] = useState('');
+  const [amount, setAmount] = useState('');
+  const [day, setDay] = useState(String(new Date().getDate()));
+  const [category, setCategory] = useState('kommunal');
+  const [cardId, setCardId] = useState('');
+  const monthKey = getTodayKey().slice(0, 7);
+
+  const submit = (e) => {
+    e.preventDefault();
+    const value = Number(String(amount).replace(/\s/g, '').replace(',', '.'));
+    if (!title.trim() || !Number.isFinite(value) || value <= 0) return;
+    const d = Math.min(31, Math.max(1, Number(day) || 1));
+    // Bugungi yoki o'tib ketgan kun bo'lsa — shu oy uchun yozilgan deb hisoblanadi (keyingi oydan boshlanadi)
+    const passed = d <= new Date().getDate();
+    onAdd({
+      id: `bill-${Date.now()}`,
+      title: title.trim(),
+      amount: value,
+      day: d,
+      category,
+      cardId: cardId || null,
+      lastPaid: passed ? monthKey : '',
+    });
+    setTitle('');
+    setAmount('');
+    setOpen(false);
+  };
+
+  const total = bills.reduce((s, b) => s + b.amount, 0);
+
+  return (
+    <section className={`${panel} p-4 sm:p-5`}>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="flex items-center gap-2 whitespace-nowrap text-sm font-bold text-slate-900 dark:text-white">
+          <CalendarClock className="h-4 w-4 text-violet-500" /> Oylik to‘lovlar
+        </h3>
+        <div className="flex items-center gap-2">
+          {bills.length > 0 && (
+            <span className="font-mono-num hidden sm:inline text-[11px] text-slate-500">{fmt(total)} / oy</span>
+          )}
+          <button
+            onClick={() => setOpen((v) => !v)}
+            className="inline-flex items-center gap-1 rounded-xl bg-violet-500/15 px-2.5 py-1 text-xs font-bold text-violet-600 dark:text-violet-300 hover:bg-violet-500/25 cursor-pointer"
+          >
+            <Plus className="h-3.5 w-3.5" /> Qo‘shish
+          </button>
+        </div>
+      </div>
+      <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+        Internet, telefon, ijara… To‘lov kuni eslatma keladi va xarajat daftariga o‘zi yoziladi.
+        {bills.length > 0 && <span className="sm:hidden font-semibold"> Jami: {fmt(total)} / oy.</span>}
+      </p>
+
+      {open && (
+        <form onSubmit={submit} className="mt-3 space-y-2 rounded-2xl border border-violet-500/30 bg-violet-500/5 p-3">
+          <input
+            autoFocus
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Nomi: Internet, Ijara…"
+            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white outline-none focus:border-violet-500"
+          />
+          <div className="grid grid-cols-[1fr_5.5rem] gap-2">
+            <input
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              inputMode="decimal"
+              placeholder="Summa (so‘m)"
+              className="font-mono-num min-w-0 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white outline-none focus:border-violet-500"
+            />
+            <label className="flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 text-xs text-slate-500">
+              Kuni
+              <input
+                value={day}
+                onChange={(e) => setDay(e.target.value.replace(/\D/g, '').slice(0, 2))}
+                inputMode="numeric"
+                className="font-mono-num w-full min-w-0 bg-transparent py-2 text-sm text-slate-900 dark:text-white outline-none"
+                aria-label="Oyning qaysi kuni"
+              />
+            </label>
+          </div>
+          <div className="flex gap-1.5 overflow-x-auto pb-1">
+            {EXPENSE_CATEGORIES.map((c) => (
+              <button
+                type="button"
+                key={c.id}
+                onClick={() => setCategory(c.id)}
+                className={`shrink-0 rounded-xl px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+                  category === c.id ? 'bg-violet-500 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
+          {cards.length > 0 && (
+            <select
+              value={cardId}
+              onChange={(e) => setCardId(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-white outline-none cursor-pointer"
+            >
+              <option value="">To‘lov: naqd / boshqa</option>
+              {cards.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name || c.bank || 'Karta'} •••• {c.last4}
+                </option>
+              ))}
+            </select>
+          )}
+          <button
+            type="submit"
+            disabled={!title.trim() || !amount}
+            className="w-full rounded-xl bg-violet-500 py-2 text-sm font-bold text-white disabled:opacity-40 cursor-pointer"
+          >
+            Saqlash
+          </button>
+        </form>
+      )}
+
+      {bills.length > 0 && (
+        <ul className="mt-3 divide-y divide-slate-200/70 dark:divide-slate-800">
+          {[...bills]
+            .sort((a, b) => a.day - b.day)
+            .map((b) => {
+              const paid = b.lastPaid === monthKey;
+              const cat = EXPENSE_CATEGORIES.find((c) => c.id === b.category);
+              return (
+                <li key={b.id} className="flex items-center gap-3 py-2.5">
+                  <div className="flex h-9 w-9 shrink-0 flex-col items-center justify-center rounded-xl bg-violet-500/10 text-violet-600 dark:text-violet-300">
+                    <span className="font-mono-num text-sm font-bold leading-none">{b.day}</span>
+                    <span className="text-[8px] font-semibold uppercase">kun</span>
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm font-semibold text-slate-900 dark:text-white">{b.title}</div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {cat?.label || 'Boshqa'} ·{' '}
+                      {paid ? (
+                        <span className="text-emerald-600 dark:text-emerald-400">shu oy yozilgan ✓</span>
+                      ) : (
+                        <>keyingisi: {billDateKey(b).slice(5).split('-').reverse().join('.')}</>
+                      )}
+                    </div>
+                  </div>
+                  <span className="font-mono-num text-sm font-bold text-slate-900 dark:text-white">{fmt(b.amount)}</span>
+                  <button
+                    onClick={() => onDelete(b.id)}
+                    className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-500/10 hover:text-rose-500 cursor-pointer"
+                    aria-label={`${b.title} to‘lovini o‘chirish`}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </li>
+              );
+            })}
+        </ul>
+      )}
+    </section>
   );
 }

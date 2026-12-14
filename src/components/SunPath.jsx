@@ -25,7 +25,7 @@ function nowMinutes() {
   return d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60;
 }
 
-export default function SunPath({ prayers, sunrise }) {
+export default function SunPath({ prayers, sunrise, fasting = false }) {
   const [now, setNow] = useState(nowMinutes);
   const [entered, setEntered] = useState(false);
 
@@ -63,7 +63,13 @@ export default function SunPath({ prayers, sunrise }) {
       const [px, py] = pt(m);
       path.push(`${path.length ? 'L' : 'M'}${px.toFixed(1)} ${py.toFixed(1)}`);
     }
-    return { start, end, rise, set, pt, alt, d: path.join(' ') };
+    // Ro'za vaqti (bomdoddan shomgacha) — Ramazonda alohida belgilanadi
+    const fast = [];
+    for (let m = fajr; m <= set; m += (set - fajr) / 60) {
+      const [px, py] = pt(m);
+      fast.push(`${fast.length ? 'L' : 'M'}${px.toFixed(1)} ${py.toFixed(1)}`);
+    }
+    return { start, end, rise, set, pt, alt, d: path.join(' '), fastD: fast.join(' ') };
   }, [prayers, sunrise]);
 
   const clamped = Math.min(geo.end, Math.max(geo.start, now));
@@ -126,6 +132,15 @@ export default function SunPath({ prayers, sunrise }) {
         {/* Yo'l */}
         <path d={geo.d} fill="none" stroke="url(#path-grad)" strokeWidth="2" strokeDasharray="3 5" strokeLinecap="round" opacity="0.55" />
         <path d={geo.d} fill="none" stroke="url(#path-grad)" strokeWidth="2.5" strokeLinecap="round" clipPath="url(#above)" className="sun-path-draw" />
+
+        {fasting && (
+          <>
+            <path d={geo.fastD} fill="none" stroke="#10b981" strokeWidth="8" strokeLinecap="round" opacity="0.22" />
+            <text x="12" y="16" className="text-[9px] font-bold fill-emerald-600 dark:fill-emerald-300">
+              🌙 Ro‘za vaqti
+            </text>
+          </>
+        )}
 
         {/* Ufq */}
         <line x1="0" x2={W} y1={HORIZON} y2={HORIZON} className="stroke-slate-400/50 dark:stroke-slate-500/40" strokeWidth="1" />

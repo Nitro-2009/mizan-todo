@@ -3,7 +3,7 @@
  * - Fon bildirishnomalari (Web Push) — ilova yopiq bo'lsa ham
  * - Bildirishnomadagi "Bajarildi" tugmasi
  */
-const VERSION = 'v7';
+const VERSION = 'v8';
 const SHELL_CACHE = `mizan-shell-${VERSION}`;
 const RUNTIME_CACHE = `mizan-runtime-${VERSION}`;
 const SCOPE = self.registration.scope; // masalan: https://site.github.io/mizan-todo/
@@ -88,6 +88,7 @@ self.addEventListener('fetch', (event) => {
 function actionsFor(kind) {
   if (kind === 'task') return [{ action: 'done', title: '✅ Bajarildi' }];
   if (kind === 'prayer') return [{ action: 'done', title: '✅ O‘qildi' }];
+  if (kind === 'wrap') return [{ action: 'done', title: '➡️ Ertaga o‘tkazish' }];
   return [];
 }
 

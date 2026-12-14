@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { CATEGORIES, PRIORITIES } from '../data/defaults';
 import { getLast7DaysStats } from '../utils/storage';
+import { fmtMinutes, fmtSom } from '../utils/insights';
 
 export default function StatsView({
   tasks,
@@ -20,6 +21,9 @@ export default function StatsView({
   streak = 0,
   userName = '',
   showPrayers = false,
+  showExpenses = false,
+  weekly = null,
+  prayerStreak = 0,
 }) {
   const [selectedDay, setSelectedDay] = useState(null);
   const [copied, setCopied] = useState(false);
@@ -66,6 +70,9 @@ ${showPrayers ? `🕌 Namozlar: ${prayersDone}/5\n` : ''}⏱ Fokus vaqti: ${focu
 
   return (
     <div className="space-y-6">
+      {weekly && (
+        <WeeklyReport weekly={weekly} showPrayers={showPrayers} showExpenses={showExpenses} prayerStreak={prayerStreak} />
+      )}
       {/* KPI Cards */}
       <div className={`grid grid-cols-2 ${showPrayers ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-3 sm:gap-4`}>
         <div className="rounded-3xl border border-slate-200/80 dark:border-slate-800/80 bg-white/90 dark:bg-slate-900/80 p-5 shadow-lg">
@@ -295,5 +302,63 @@ ${showPrayers ? `🕌 Namozlar: ${prayersDone}/5\n` : ''}⏱ Fokus vaqti: ${focu
         </div>
       </div>
     </div>
+  );
+}
+
+function Delta({ cur, prev, invert = false }) {
+  if (!prev && !cur) return null;
+  const diff = cur - prev;
+  if (diff === 0) return <span className="text-[10px] font-semibold text-slate-400">= o‘tgan hafta</span>;
+  const good = invert ? diff < 0 : diff > 0;
+  if (!prev) return <span className={`text-[10px] font-bold ${good ? 'text-emerald-500' : 'text-rose-500'}`}>▲ yangi</span>;
+  const pct = Math.round((Math.abs(diff) / prev) * 100);
+  return (
+    <span className={`text-[10px] font-bold ${good ? 'text-emerald-500' : 'text-rose-500'}`}>
+      {diff > 0 ? '▲' : '▼'} {pct}%
+    </span>
+  );
+}
+
+/** Haftalik hisobot: so'nggi 7 kun va undan oldingi hafta bilan solishtirish */
+function WeeklyReport({ weekly, showPrayers, showExpenses, prayerStreak }) {
+  const { cur, prev } = weekly;
+  const items = [
+    { label: 'Vazifalar', value: cur.tasks, sub: <Delta cur={cur.tasks} prev={prev.tasks} />, color: 'text-emerald-500' },
+    showPrayers && {
+      label: 'Namozlar',
+      value: `${cur.prayers}/${cur.days * 5}`,
+      sub: prayerStreak ? <span className="text-[10px] font-bold text-orange-500">🔥 {prayerStreak} kun ketma-ket</span> : <Delta cur={cur.prayers} prev={prev.prayers} />,
+      color: 'text-amber-500',
+    },
+    { label: 'Fokus', value: fmtMinutes(cur.focus), sub: <Delta cur={cur.focus} prev={prev.focus} />, color: 'text-sky-500' },
+    showExpenses && { label: 'Xarajat', value: fmtSom(cur.spent), sub: <Delta cur={cur.spent} prev={prev.spent} invert />, color: 'text-violet-500' },
+  ].filter(Boolean);
+  const fmtD = (k) => k.slice(5).split('-').reverse().join('.');
+
+  return (
+    <section className="weekly-in relative overflow-hidden rounded-3xl border border-sky-500/30 bg-gradient-to-br from-sky-500/15 via-emerald-500/10 to-violet-500/10 p-5 shadow-xl">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-base font-bold text-slate-900 dark:text-white">📊 Haftalik hisobot</h3>
+        <span className="font-mono-num text-[11px] text-slate-500 dark:text-slate-400">
+          {fmtD(cur.from)} – {fmtD(cur.to)}
+        </span>
+      </div>
+      <div className={`mt-4 grid grid-cols-2 ${items.length > 3 ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} gap-3`}>
+        {items.map((it, i) => (
+          <div
+            key={it.label}
+            className="weekly-item rounded-2xl bg-white/70 dark:bg-slate-900/60 p-3"
+            style={{ animationDelay: `${120 + i * 90}ms` }}
+          >
+            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">{it.label}</div>
+            <div className={`font-mono-num mt-0.5 text-lg font-extrabold ${it.color}`}>{it.value}</div>
+            <div className="mt-0.5 min-h-[14px]">{it.sub}</div>
+          </div>
+        ))}
+      </div>
+      <p className="mt-3 text-[11px] text-slate-500 dark:text-slate-400">
+        Har yakshanba soat 20:00 da qisqa hisobot bildirishnoma sifatida keladi.
+      </p>
+    </section>
   );
 }

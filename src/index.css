@@ -216,3 +216,35 @@
   .sunpath .sun-rays, .sunpath .sun-pulse, .sunpath .sun-ping, .sunpath .sun-star { animation: none; }
   .sunpath .sun-path-draw { animation: none; stroke-dashoffset: 0; }
 }
+
+/* Ramazon chirog'i */
+.ramadan-lantern {
+  display: inline-block;
+  transform-origin: top center;
+  animation: lantern-swing 3s ease-in-out infinite;
+}
+@keyframes lantern-swing {
+  0%, 100% { transform: rotate(-6deg); }
+  50% { transform: rotate(6deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ramadan-lantern { animation: none; }
+}
+
+/* Haftalik hisobot */
+.weekly-in { animation: weekly-in .5s ease-out both; }
+.weekly-item { animation: weekly-in .45s ease-out both; }
+@keyframes weekly-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .weekly-in, .weekly-item { animation: none; }
+}
+
+/* Ovoz bilan qo'shish — tinglash paytida */
+.voice-pulse { animation: voice-pulse 1.2s ease-out infinite; }
+@keyframes voice-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.55); }
+  100% { box-shadow: 0 0 0 12px rgba(244, 63, 94, 0); }
+}

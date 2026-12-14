@@ -5,6 +5,10 @@ const KIND_STYLE = {
   prayer: { icon: MoonStar, box: 'border-amber-500/50 bg-amber-500/15', dot: 'bg-amber-500' },
   'prayer-pre': { icon: MoonStar, box: 'border-amber-500/40 bg-amber-500/10', dot: 'bg-amber-400' },
   digest: { icon: Sun, box: 'border-sky-500/40 bg-sky-500/10', dot: 'bg-sky-500' },
+  wrap: { icon: MoonStar, box: 'border-indigo-500/40 bg-indigo-500/10', dot: 'bg-indigo-500' },
+  weekly: { icon: Sun, box: 'border-sky-500/40 bg-sky-500/10', dot: 'bg-sky-500' },
+  bill: { icon: BellRing, box: 'border-violet-500/40 bg-violet-500/10', dot: 'bg-violet-500' },
+  ramadan: { icon: MoonStar, box: 'border-amber-500/50 bg-amber-500/15', dot: 'bg-amber-500' },
 };
 
 /** Ilova ochiq paytda kelgan eslatmalar (ilova ichidagi banner) */
@@ -51,13 +55,13 @@ export default function ReminderAlerts({ alerts, onDismiss, onDone, onFocus, onS
                   <Play className="h-3.5 w-3.5" /> Fokus
                 </button>
               )}
-              {['task', 'prayer'].includes(a.kind) && (
+              {['task', 'prayer', 'wrap'].includes(a.kind) && (
                 <button
                   onClick={() => onDone(a)}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-emerald-400 cursor-pointer"
                 >
                   <CheckCircle2 className="h-3.5 w-3.5" />
-                  {a.kind === 'prayer' ? 'O‘qildi' : 'Bajarildi'}
+                  {a.kind === 'prayer' ? 'O‘qildi' : a.kind === 'wrap' ? 'Ertaga o‘tkazish' : 'Bajarildi'}
                 </button>
               )}
               <button

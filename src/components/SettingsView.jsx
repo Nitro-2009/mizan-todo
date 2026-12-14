@@ -9,6 +9,7 @@ import {
   Moon,
   Send,
   Sun,
+  Sunset,
   UserCheck,
 } from 'lucide-react';
 import { MODULES } from '../data/defaults';
@@ -85,6 +86,9 @@ export default function SettingsView({
   onUpdateDigest,
   theme,
   onSetTheme,
+  ramadanMode = 'auto',
+  onSetRamadanMode,
+  showRamadan = false,
   userName,
   onUpdateName,
   cloudUser,
@@ -229,10 +233,11 @@ export default function SettingsView({
       </Card>
 
       <Card title="Ko‘rinish">
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-4 gap-2">
           {[
             { id: 'light', label: 'Yorug‘', icon: Sun },
             { id: 'dark', label: 'Tungi', icon: Moon },
+            { id: 'auto', label: 'Quyosh', icon: Sunset },
             { id: 'system', label: 'Tizim', icon: Monitor },
           ].map((opt) => (
             <button
@@ -249,7 +254,40 @@ export default function SettingsView({
             </button>
           ))}
         </div>
+        {theme === 'auto' && (
+          <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
+            Quyosh chiqqach yorug‘, shom kirgach qorong‘i rejimga o‘tadi.
+          </p>
+        )}
       </Card>
+
+      {showRamadan && (
+        <Card title="Ramazon rejimi">
+          <div className="grid grid-cols-3 gap-2">
+            {[
+              { id: 'auto', label: 'Avtomatik' },
+              { id: 'on', label: 'Yoqilgan' },
+              { id: 'off', label: 'O‘chiq' },
+            ].map((opt) => (
+              <button
+                key={opt.id}
+                onClick={() => onSetRamadanMode(opt.id)}
+                className={`rounded-2xl border py-2.5 text-xs font-semibold transition cursor-pointer ${
+                  ramadanMode === opt.id
+                    ? 'border-amber-500 bg-amber-500/10 text-amber-600 dark:text-amber-300'
+                    : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
+            Ramazon oyida saharlik va iftorgacha qolgan vaqt ko‘rsatiladi, saharlikdan 30 daqiqa oldin va iftor vaqtida eslatma keladi.
+            “Avtomatik” — hijriy taqvim bo‘yicha o‘zi yoqiladi.
+          </p>
+        </Card>
+      )}
 
       <Card title="Profil">
         <form

@@ -80,6 +80,8 @@ function createDefaultState(today) {
     expenses: [],
     cards: [],
     expenseBudget: 0,
+    bills: [],
+    ramadanMode: 'auto',
     snoozes: [],
     onboarded: false,
   };
@@ -160,7 +162,7 @@ export function normalizeState(raw, today = getTodayKey()) {
   const state = {
     ...base,
     userName: typeof raw.userName === 'string' ? raw.userName : '',
-    theme: ['light', 'dark', 'system'].includes(raw.theme) ? raw.theme : 'dark',
+    theme: ['light', 'dark', 'system', 'auto'].includes(raw.theme) ? raw.theme : 'dark',
     city: raw.city || 'Tashkent',
     lastPrayerSyncDate: raw.prayerMethodVersion === 2 ? raw.lastPrayerSyncDate || '' : '',
     preReminderMinutes: Number.isFinite(Number(raw.preReminderMinutes))
@@ -194,6 +196,21 @@ export function normalizeState(raw, today = getTodayKey()) {
           })
       : [],
     expenseBudget: Math.max(0, Number(raw.expenseBudget) || 0),
+    // Oylik takrorlanuvchi to'lovlar (internet, ijara...)
+    bills: Array.isArray(raw.bills)
+      ? raw.bills
+          .filter((b) => b && b.id && b.title)
+          .map((b) => ({
+            id: String(b.id),
+            title: String(b.title).slice(0, 60),
+            amount: Math.max(0, Number(b.amount) || 0),
+            day: Math.min(31, Math.max(1, Number(b.day) || 1)),
+            category: b.category || 'kommunal',
+            cardId: b.cardId || null,
+            lastPaid: b.lastPaid || '',
+          }))
+      : [],
+    ramadanMode: ['auto', 'on', 'off'].includes(raw.ramadanMode) ? raw.ramadanMode : 'auto',
     // "Keyinroq eslat" — bir martalik eslatmalar (1 kundan eskisi tashlanadi)
     snoozes: Array.isArray(raw.snoozes)
       ? raw.snoozes.filter((z) => z && Number(z.at) > Date.now() - 24 * 60 * 60 * 1000)

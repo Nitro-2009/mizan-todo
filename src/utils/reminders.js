@@ -1,4 +1,5 @@
-import { addDays, getTaskDate, getTodayKey, keyToDate, toMinutes } from './storage';
+import { addDays, getTaskDate, getTodayKey, isTaskForToday, keyToDate, toMinutes } from './storage';
+import { billDateKey, fmtMinutes, fmtSom, ramadanInfo, weekSummary } from './insights';
 
 /** Eslatmalar shu muddat oldinga rejalanadi (ilova bir necha kun ochilmasa ham keladi) */
 export const HORIZON_DAYS = 7;
@@ -117,6 +118,101 @@ export function buildReminders(state, { now = new Date(), horizonDays = HORIZON_
         url: './?open=tasks',
         tag: 'mizan-digest',
       });
+    }
+  }
+
+  // 4) Kun yakuni: bugun bajarilmagan vazifalar qolgan bo'lsa — 21:00 da "ertaga o'tkazaymi?"
+  {
+    const todays = (state.tasks || []).filter((t) => !t.carriedOver && isTaskForToday(t, todayKey));
+    const left = todays.filter((t) => !t.completed && !t.isDaily);
+    if (left.length) {
+      const done = todays.filter((t) => t.completed).length;
+      push({
+        id: `wrap:${todayKey}:${done}/${todays.length}`,
+        at: atTime(todayKey, 21 * 60),
+        kind: 'wrap',
+        refId: 'wrap',
+        title: `🌙 Kun yakuni: ${done}/${todays.length} bajarildi`,
+        body: `Qolgan ${left.length} ta vazifani ertaga o‘tkazaymi?`,
+        url: './?open=tasks',
+        tag: 'mizan-wrap',
+      });
+    }
+  }
+
+  // 6) Haftalik hisobot — yakshanba 20:00
+  for (const dateKey of dayKeys) {
+    const d = keyToDate(dateKey);
+    if (d.getDay() !== 0) continue;
+    const { cur } = weekSummary(state, d);
+    const parts = [`✅ ${cur.tasks} vazifa`];
+    if (state.modules?.prayers) parts.push(`🕌 ${cur.prayers}/35 namoz`);
+    if (cur.focus) parts.push(`⏱ ${fmtMinutes(cur.focus)} fokus`);
+    if (state.modules?.expenses && cur.spent) parts.push(`💳 ${fmtSom(cur.spent)}`);
+    push({
+      id: `weekly:${dateKey}:${cur.tasks}:${cur.prayers}:${cur.focus}:${cur.spent}`,
+      at: atTime(dateKey, 20 * 60),
+      kind: 'weekly',
+      refId: 'weekly',
+      title: '📊 Haftalik hisobotingiz tayyor',
+      body: parts.join(' · '),
+      url: './?open=stats',
+      tag: 'mizan-weekly',
+    });
+  }
+
+  // 7) Oylik to'lovlar — to'lov kuni 09:00
+  if (state.modules?.expenses) {
+    for (const bill of state.bills || []) {
+      for (const dateKey of dayKeys) {
+        const d = keyToDate(dateKey);
+        if (billDateKey(bill, d) !== dateKey || bill.lastPaid === dateKey.slice(0, 7)) continue;
+        push({
+          id: `bill:${bill.id}:${dateKey}:${bill.amount}`,
+          at: atTime(dateKey, 9 * 60),
+          kind: 'bill',
+          refId: bill.id,
+          title: `💳 Bugun to‘lov kuni: ${bill.title}`,
+          body: `${fmtSom(bill.amount)} — xarajatlar daftariga avtomatik yoziladi.`,
+          url: './?open=expenses',
+          tag: `mizan-bill-${bill.id}`,
+        });
+      }
+    }
+  }
+
+  // 8) Ramazon: saharlik tugashidan 30 daqiqa oldin va iftor vaqti
+  if (state.modules?.prayers) {
+    for (const dateKey of dayKeys) {
+      if (!ramadanInfo(state.ramadanMode, keyToDate(dateKey))) continue;
+      const times = state.prayerCalendar?.days?.[dateKey];
+      const pick = (id) => times?.[id] || state.prayers?.find((p) => p.id === id)?.time;
+      const fajr = toMinutes(pick('bomdod'));
+      const maghrib = toMinutes(pick('shom'));
+      if (fajr !== null) {
+        push({
+          id: `suhoor:${dateKey}:${pick('bomdod')}`,
+          at: atTime(dateKey, fajr - 30),
+          kind: 'ramadan',
+          refId: 'suhoor',
+          title: '🌙 Saharlik tugashiga 30 daqiqa',
+          body: `Og‘iz yopish vaqti: ${pick('bomdod')}`,
+          url: './?open=prayers',
+          tag: 'mizan-suhoor',
+        });
+      }
+      if (maghrib !== null) {
+        push({
+          id: `iftar:${dateKey}:${pick('shom')}`,
+          at: atTime(dateKey, maghrib),
+          kind: 'ramadan',
+          refId: 'iftar',
+          title: '🌙 Iftor vaqti bo‘ldi',
+          body: 'Ro‘zangiz qabul bo‘lsin! Allohumma laka sumtu…',
+          url: './?open=prayers',
+          tag: 'mizan-iftar',
+        });
+      }
     }
   }
 

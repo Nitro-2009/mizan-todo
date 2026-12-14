@@ -4,14 +4,16 @@ import {
   BellOff,
   CheckCircle2,
   Circle,
+  Compass,
   MoonStar,
   Pencil,
   Save,
   Volume2,
   X,
 } from 'lucide-react';
-import { getNextPrayer } from '../utils/storage';
+import { formatCountdown, getNextPrayer, toMinutes } from '../utils/storage';
 import SunPath from './SunPath';
+import QiblaModal from './QiblaModal';
 
 const PRE_REMINDER_OPTIONS = [
   { value: 0, label: 'O‘z vaqtida' },
@@ -23,6 +25,8 @@ const PRE_REMINDER_OPTIONS = [
 export default function PrayerPanel({
   prayers,
   sunrise,
+  streak = 0,
+  ramadan = null,
   syncError,
   preReminderMinutes,
   onChangePreReminder,
@@ -33,6 +37,7 @@ export default function PrayerPanel({
   onTestReminder,
 }) {
   const [editingId, setEditingId] = useState(null);
+  const [qiblaOpen, setQiblaOpen] = useState(false);
   const [draft, setDraft] = useState({ name: '', time: '', rakat: '', note: '' });
 
   const completedCount = prayers.filter((p) => p.completed).length;
@@ -74,12 +79,24 @@ export default function PrayerPanel({
               5 Mahal Namoz
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-              {completedCount}/5 ado etildi · Vaqtlar tahrirlanadi
+              {completedCount}/5 ado etildi
+              {streak > 0 && (
+                <span className="ml-1.5 font-bold text-orange-500" title="Ketma-ket 5 mahal to‘liq o‘qilgan kunlar">
+                  · 🔥 {streak} kun
+                </span>
+              )}
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
+          <button
+            onClick={() => setQiblaOpen(true)}
+            title="Qibla yo‘nalishi"
+            className="rounded-xl p-2 text-emerald-500 hover:bg-emerald-500/15 transition cursor-pointer"
+          >
+            <Compass className="h-4 w-4" />
+          </button>
           <button
             onClick={onTestReminder}
             title="Ovozli eslatmani sinab ko'rish"
@@ -101,7 +118,9 @@ export default function PrayerPanel({
         </div>
       </div>
 
-      <SunPath prayers={prayers} sunrise={sunrise} />
+      {ramadan && <RamadanCard prayers={prayers} day={ramadan.day} />}
+
+      <SunPath prayers={prayers} sunrise={sunrise} fasting={Boolean(ramadan)} />
 
       {/* Namozdan oldin eslatish */}
       <div className="mt-3.5">
@@ -276,6 +295,51 @@ export default function PrayerPanel({
           );
         })}
       </div>
+      {qiblaOpen && <QiblaModal onClose={() => setQiblaOpen(false)} />}
     </section>
+  );
+}
+
+/** Ramazon: saharlik (og'iz yopish) va iftorgacha qolgan vaqt */
+function RamadanCard({ prayers, day }) {
+  const time = (id) => prayers.find((p) => p.id === id)?.time || '';
+  const d = new Date();
+  const now = d.getHours() * 60 + d.getMinutes();
+  const fajr = toMinutes(time('bomdod'));
+  const maghrib = toMinutes(time('shom'));
+  const fasting = fajr !== null && maghrib !== null && now >= fajr && now < maghrib;
+  const target = fasting ? maghrib : fajr;
+  const left = target === null ? null : (target - now + 1440) % 1440;
+  const pct = fasting ? Math.round(((now - fajr) / (maghrib - fajr)) * 100) : 0;
+
+  return (
+    <div className="mt-3.5 overflow-hidden rounded-2xl border border-amber-500/40 bg-gradient-to-br from-amber-500/15 via-emerald-500/10 to-indigo-500/15 p-3.5">
+      <div className="flex items-center justify-between gap-2">
+        <div className="text-sm font-bold text-slate-900 dark:text-white">
+          🌙 Ramazon{day ? ` · ${day}-kun` : ''}
+        </div>
+        <div className="font-mono-num text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+          Saharlik {time('bomdod')} · Iftor {time('shom')}
+        </div>
+      </div>
+      <div className="mt-2 flex items-end justify-between gap-2">
+        <div>
+          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            {fasting ? 'Iftorgacha' : 'Saharlik tugashiga'}
+          </div>
+          <div className="font-mono-num text-2xl font-extrabold text-amber-600 dark:text-amber-300">
+            {left === null ? '—' : formatCountdown(left)}
+          </div>
+        </div>
+        <span className="text-3xl ramadan-lantern" aria-hidden="true">
+          🏮
+        </span>
+      </div>
+      {fasting && (
+        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-amber-500/15">
+          <div className="h-full rounded-full bg-gradient-to-r from-amber-400 to-emerald-500 transition-all duration-700" style={{ width: `${pct}%` }} />
+        </div>
+      )}
+    </div>
   );
 }
